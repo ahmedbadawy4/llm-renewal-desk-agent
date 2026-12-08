@@ -1,0 +1,153 @@
+{
+  "case_id": "std_02_dmy_dates",
+  "vendor_id": "vendor_std_02_dmy_dates",
+  "description": "Day-month-year dates, a term that crosses a calendar year, monthly invoices",
+  "tags": [
+    "dates"
+  ],
+  "fields": {
+    "renewal_terms.term_start": {
+      "value": "2024-07-01",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement shall be effective from 1 July 2024 through 30 June 2025."
+        }
+      ]
+    },
+    "renewal_terms.term_end": {
+      "value": "2025-06-30",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement shall be effective from 1 July 2024 through 30 June 2025."
+        }
+      ]
+    },
+    "renewal_terms.notice_window_days": {
+      "value": 60,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement will auto-renew for successive one-year terms unless either party gives written notice of non-renewal at least 60 days before the end of the then-current term."
+        }
+      ]
+    },
+    "renewal_terms.auto_renew": {
+      "value": true,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement will auto-renew for successive one-year terms unless either party gives written notice of non-renewal at least 60 days before the end of the then-current term."
+        }
+      ]
+    },
+    "pricing.annual_spend_usd": {
+      "value": 84000.0,
+      "evidence": [
+        {
+          "doc": "invoices",
+          "text": "INV-2024-001,vendor_std_02_dmy_dates,2024-07-01,2024-07-31,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-002,vendor_std_02_dmy_dates,2024-08-01,2024-08-31,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-003,vendor_std_02_dmy_dates,2024-09-01,2024-09-30,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-004,vendor_std_02_dmy_dates,2024-10-01,2024-10-31,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-005,vendor_std_02_dmy_dates,2024-11-01,2024-11-30,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-006,vendor_std_02_dmy_dates,2024-12-01,2024-12-31,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-007,vendor_std_02_dmy_dates,2025-01-01,2025-01-31,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-008,vendor_std_02_dmy_dates,2025-02-01,2025-02-28,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-009,vendor_std_02_dmy_dates,2025-03-01,2025-03-31,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-010,vendor_std_02_dmy_dates,2025-04-01,2025-04-30,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-011,vendor_std_02_dmy_dates,2025-05-01,2025-05-31,7000,200"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-012,vendor_std_02_dmy_dates,2025-06-01,2025-06-30,7000,200"
+        }
+      ]
+    },
+    "pricing.uplift_clause_pct": {
+      "value": 3.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Renewal pricing may reflect a 3% increase over the prior term's fees."
+        }
+      ]
+    },
+    "usage.allocated_seats": {
+      "value": 200,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-06,vendor_std_02_dmy_dates,200,190,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "usage.active_seats": {
+      "value": 190,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-06,vendor_std_02_dmy_dates,200,190,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "usage.delta_percent": {
+      "value": -5.0,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-06,vendor_std_02_dmy_dates,200,190,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "risk_flags.liability_cap_multiple": {
+      "value": 1.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Vendor's total liability under this Agreement shall not exceed 1x the annual license fee paid by Customer."
+        }
+      ]
+    },
+    "risk_flags.dpa_status": {
+      "value": "present",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The parties have executed a Data Processing Agreement (DPA) that is incorporated into this Agreement by reference."
+        }
+      ]
+    }
+  }
+}

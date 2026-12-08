@@ -1,0 +1,117 @@
+{
+  "case_id": "renew_shall_not_auto_renew",
+  "vendor_id": "vendor_renew_shall_not_auto_renew",
+  "description": "Says the Agreement shall not auto-renew",
+  "tags": [
+    "renewal",
+    "negation"
+  ],
+  "fields": {
+    "renewal_terms.term_start": {
+      "value": "2024-01-01",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement is entered into effective January 1, 2024 through December 31, 2024."
+        }
+      ]
+    },
+    "renewal_terms.term_end": {
+      "value": "2024-12-31",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement is entered into effective January 1, 2024 through December 31, 2024."
+        }
+      ]
+    },
+    "renewal_terms.notice_window_days": {
+      "value": null,
+      "evidence": []
+    },
+    "renewal_terms.auto_renew": {
+      "value": false,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement shall not auto-renew and expires on the end date stated above unless the parties agree in writing to extend it."
+        }
+      ]
+    },
+    "pricing.annual_spend_usd": {
+      "value": 120000.0,
+      "evidence": [
+        {
+          "doc": "invoices",
+          "text": "INV-2024-001,vendor_renew_shall_not_auto_renew,2024-01-01,2024-03-31,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-002,vendor_renew_shall_not_auto_renew,2024-04-01,2024-06-30,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-003,vendor_renew_shall_not_auto_renew,2024-07-01,2024-09-30,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-004,vendor_renew_shall_not_auto_renew,2024-10-01,2024-12-31,30000,500"
+        }
+      ]
+    },
+    "pricing.uplift_clause_pct": {
+      "value": 5.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Upon renewal, fees may increase by up to 5% annually."
+        }
+      ]
+    },
+    "usage.allocated_seats": {
+      "value": 500,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_renew_shall_not_auto_renew,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "usage.active_seats": {
+      "value": 475,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_renew_shall_not_auto_renew,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "usage.delta_percent": {
+      "value": -5.0,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_renew_shall_not_auto_renew,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "risk_flags.liability_cap_multiple": {
+      "value": 2.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Vendor's total liability under this Agreement shall not exceed 2x the annual license fee paid by Customer."
+        }
+      ]
+    },
+    "risk_flags.dpa_status": {
+      "value": "present",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The parties have executed a Data Processing Agreement (DPA) that is incorporated into this Agreement by reference."
+        }
+      ]
+    }
+  }
+}

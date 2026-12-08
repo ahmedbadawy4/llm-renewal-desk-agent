@@ -1,0 +1,121 @@
+{
+  "case_id": "liability_times_words",
+  "vendor_id": "vendor_liability_times_words",
+  "description": "Liability limit written as two (2) times the fees",
+  "tags": [
+    "risk"
+  ],
+  "fields": {
+    "renewal_terms.term_start": {
+      "value": "2024-01-01",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement is entered into effective January 1, 2024 through December 31, 2024."
+        }
+      ]
+    },
+    "renewal_terms.term_end": {
+      "value": "2024-12-31",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement is entered into effective January 1, 2024 through December 31, 2024."
+        }
+      ]
+    },
+    "renewal_terms.notice_window_days": {
+      "value": 90,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement will auto-renew for successive one-year terms unless either party gives written notice of non-renewal at least 90 days before the end of the then-current term."
+        }
+      ]
+    },
+    "renewal_terms.auto_renew": {
+      "value": true,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement will auto-renew for successive one-year terms unless either party gives written notice of non-renewal at least 90 days before the end of the then-current term."
+        }
+      ]
+    },
+    "pricing.annual_spend_usd": {
+      "value": 120000.0,
+      "evidence": [
+        {
+          "doc": "invoices",
+          "text": "INV-2024-001,vendor_liability_times_words,2024-01-01,2024-03-31,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-002,vendor_liability_times_words,2024-04-01,2024-06-30,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-003,vendor_liability_times_words,2024-07-01,2024-09-30,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-004,vendor_liability_times_words,2024-10-01,2024-12-31,30000,500"
+        }
+      ]
+    },
+    "pricing.uplift_clause_pct": {
+      "value": 5.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Upon renewal, fees may increase by up to 5% annually."
+        }
+      ]
+    },
+    "usage.allocated_seats": {
+      "value": 500,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_liability_times_words,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "usage.active_seats": {
+      "value": 475,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_liability_times_words,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "usage.delta_percent": {
+      "value": -5.0,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_liability_times_words,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "risk_flags.liability_cap_multiple": {
+      "value": 2.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Vendor's aggregate liability is limited to two (2) times the fees paid in the twelve months before the claim."
+        }
+      ]
+    },
+    "risk_flags.dpa_status": {
+      "value": "present",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The parties have executed a Data Processing Agreement (DPA) that is incorporated into this Agreement by reference."
+        }
+      ]
+    }
+  }
+}

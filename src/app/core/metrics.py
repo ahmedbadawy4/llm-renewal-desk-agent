@@ -43,6 +43,10 @@ CITATION_COVERAGE = Gauge(
     "citation_coverage_ratio",
     "Share of brief sections with citations",
 )
+CITATION_VERIFIED = Gauge(
+    "citation_verified_ratio",
+    "Share of brief sections with a citation whose quote is found in the cited document",
+)
 LLM_LATENCY = Histogram(
     "llm_request_latency_seconds",
     "Latency for LLM requests",
@@ -102,6 +106,10 @@ def record_validation_failure(stage: str) -> None:
 
 def record_citation_coverage(ratio: float) -> None:
     CITATION_COVERAGE.set(ratio)
+
+
+def record_citation_verified(ratio: float) -> None:
+    CITATION_VERIFIED.set(ratio)
 
 
 def metrics_response() -> tuple[bytes, str]:

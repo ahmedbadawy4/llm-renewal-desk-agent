@@ -1,0 +1,9 @@
+{
+  "provider": "mock",
+  "cases": 33,
+  "fields": 363,
+  "field_accuracy": 0.8044,
+  "wrong_rate": 0.0523,
+  "abstain_rate": 0.1433,
+  "citation_supported_rate": 0.8254
+}

@@ -1,0 +1,5 @@
+month,vendor_id,allocated_seats,active_seats,notes
+2024-01,vendor_trap_notices_clause_first,500,485,"Initial deployment, noted"
+2024-04,vendor_trap_notices_clause_first,500,492,"Onboarding, noted"
+2024-07,vendor_trap_notices_clause_first,500,498,"Steady use, noted"
+2024-10,vendor_trap_notices_clause_first,500,475,"Some teams churned, noted"

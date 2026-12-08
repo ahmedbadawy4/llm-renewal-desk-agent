@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from src.app.agent import runner
+from src.app.agent import runner, validators
 from src.app.agent.exceptions import InjectionDetectedError
 from src.app.core.config import Settings
 
@@ -232,7 +232,8 @@ def _citation_gaps(brief: Any) -> List[str]:
     }
     for name, section in sections.items():
         citations = getattr(section, "citations", [])
-        if not citations:
+        # A section that claims nothing needs no citation.
+        if not citations and not validators.section_is_empty(section):
             gaps.append(name)
     return gaps
 
@@ -315,6 +316,9 @@ def run(
     regression_check: bool = False,
 ) -> int:
     """Run the cases, write the reports and return the process exit code."""
+    # Traces go to PostgreSQL. The harness needs no database, and waiting for one to
+    # answer would add the connection timeout to every case.
+    runner.core_debug.record_trace = lambda *args, **kwargs: None  # type: ignore[assignment]
     cases_data = load_jsonl(cases_path)
     cases = [
         EvalCase(

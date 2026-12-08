@@ -34,6 +34,10 @@ jobs:
         run: poetry run pytest
       - name: Eval smoke
         run: poetry run python eval/harness.py --smoke
+      - name: Corpus eval (no model call, fails when a score drops below the baseline)
+        run: poetry run python eval/corpus_eval.py --check
+        env:
+          LLM_PROVIDER: mock
       - name: Gitleaks
         continue-on-error: true
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
