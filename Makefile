@@ -26,7 +26,7 @@ HELM_CMD := $(HELM) $(if $(KUBE_CONTEXT),--kube-context $(KUBE_CONTEXT))
 KUBECTL_CMD := $(KUBECTL) $(if $(KUBE_CONTEXT),--context $(KUBE_CONTEXT))
 
 .PHONY: install run-api lint type test format docker-up docker-down ingest-sample migrate
-.PHONY: run-evals smoke-eval eval
+.PHONY: run-evals smoke-eval eval corpus-eval corpus-generate
 .PHONY: helm-lint helm-install helm-install-ollama-external helm-uninstall helm-ingest-sample
 .PHONY: helm-urls helm-port-forward helm-renewal-brief helm-traffic helm-restart-grafana
 
@@ -68,6 +68,12 @@ smoke-eval:
 	$(PYTHON) eval/harness.py --smoke
 
 eval: run-evals
+
+corpus-eval:
+	LLM_PROVIDER=mock $(PYTHON) eval/corpus_eval.py --check
+
+corpus-generate:
+	$(PYTHON) eval/corpus/generate.py
 
 docker-up:
 	$(DOCKER_COMPOSE) up -d --build

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Enhanced eval harness with budgets, tolerance bands, and regression detection.
 
+This harness checks behaviour on a few inputs: the happy path, a blocked injection, missing
+files, budgets. Accuracy across many contracts is scored by `eval/corpus_eval.py`.
+
 Usage:
     python eval/harness.py --cases eval/golden/cases.jsonl --expected eval/golden/expected.jsonl
     python eval/harness.py --smoke
@@ -89,6 +92,8 @@ def evaluate_case(
         mismatches = _diff_expected(actual, expected, case.tolerance or {})
         if expect_injection:
             mismatches.append("injection_detected: expected the request to be blocked")
+        if case.payload.get("expect_error"):
+            mismatches.append(f"expected the error {case.payload['expect_error']!r}, got a brief")
         citation_gaps = _citation_gaps(brief)
         tolerance_violations = _check_tolerance(actual, expected, case.tolerance or {})
 
@@ -139,10 +144,12 @@ def evaluate_case(
 
     except Exception as e:
         latency = time.perf_counter() - start_time
+        expected_error = case.payload.get("expect_error")
+        passed = bool(expected_error) and str(expected_error) in str(e)
         return EvalResult(
             case_id=case.case_id,
-            status="error",
-            passed=False,
+            status="expected_error" if passed else "error",
+            passed=passed,
             latency_seconds=latency,
             cost_usd=cost_estimate,
             cost_budget_exceeded=False,
@@ -209,16 +216,29 @@ def _diff_expected(
                         threshold = abs(val * tol)
                         if diff > threshold:
                             mismatches.append(f"{section}.{key}: expected {val}, got {act_val} (diff: {diff})")
-                    elif str(act_val) != str(val):
+                    elif not _same_value(val, act_val):
                         # A missing or non-numeric value cannot sit inside a numeric band.
                         mismatches.append(f"{section}.{key}: expected {val}, got {act_val}")
                 else:
-                    if str(act_val) != str(val):
+                    if not _same_value(val, act_val):
                         mismatches.append(f"{section}.{key}: expected {val}, got {act_val}")
         else:
-            if str(act_section) != str(exp_value):
+            if not _same_value(exp_value, act_section):
                 mismatches.append(f"{section}: expected {exp_value}, got {act_section}")
     return mismatches
+
+
+def _same_value(expected: Any, actual: Any) -> bool:
+    """Numbers compare as numbers (5 equals 5.0), everything else as text."""
+    numeric = (int, float)
+    if (
+        isinstance(expected, numeric)
+        and isinstance(actual, numeric)
+        and not isinstance(expected, bool)
+        and not isinstance(actual, bool)
+    ):
+        return abs(float(expected) - float(actual)) < 1e-9
+    return str(expected) == str(actual)
 
 
 def _citation_gaps(brief: Any) -> List[str]:
@@ -350,6 +370,7 @@ def run(
         "passed": sum(1 for r in results if r.passed),
         "failed": sum(1 for r in results if not r.passed),
         "injection_detected": sum(1 for r in results if r.status == "injection_detected"),
+        "expected_error": sum(1 for r in results if r.status == "expected_error"),
         "smoke_passed": sum(1 for r in results if r.status == "smoke_passed"),
         "cost_budget_exceeded": sum(1 for r in results if r.cost_budget_exceeded),
         "latency_budget_exceeded": sum(1 for r in results if r.latency_budget_exceeded),

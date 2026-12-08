@@ -22,7 +22,7 @@ Renewal Desk reads vendor contracts, invoices and usage data, which are commerci
 | Threat | What exists in the code |
 | --- | --- |
 | Prompt injection in the contract text | `agent/injection_classifier.py` scores the contract text against six weighted regular-expression categories (instruction override, credential extraction, external call, data exfiltration, role impersonation, system prompt extraction). A total score above 0.5 stops the request with `400` before any model call and stores a trace with `prompt_injection: blocked`. The model is asked for JSON only and the answer must pass a strict Pydantic schema. |
-| A section the model cannot support | `agent/validators.py` requires at least one citation (a document id and a span label) in each of the five sections. Sections without one trigger one repair call and are then replaced by an empty section (fail closed). |
+| A section the model cannot support | Every citation carries a `quote`. `agent/validators.py` checks that the quote is in the cited document and drops a citation that fails. A section that claims something and has no verified citation triggers one repair call and is then replaced by an empty section (fail closed). The same check runs on the brief built from the extracted facts. |
 | Path traversal through the vendor id or the file name | `storage/object_store.py` accepts vendor ids of 1 to 64 letters, digits, `_`, `-` and `.` that start with a letter or digit, and answers `400` otherwise. Path separators in file names are replaced, and `.` and `..` are refused. |
 | Uploaded files readable on disk | Uploaded `.txt` and `.csv` files are encrypted with Fernet. The key comes from `ENCRYPTION_KEY`. The app decrypts them again when the brief and the indexer read them. See the limits below for what this does not cover. |
 | Cost and latency abuse | Output token cap (`MAX_OUTPUT_TOKENS`), request timeout (`REQUEST_TIMEOUT_S`), three attempts with backoff, a circuit breaker (five failures, 60 seconds), a daily spend estimate (`DAILY_BUDGET_USD`), a one-hour cache per vendor and a rate limit of 100 requests per 60 seconds per client address and path (both numbers can be set with `RATE_LIMIT_MAX_REQUESTS` and `RATE_LIMIT_WINDOW_SECONDS`). |
@@ -34,7 +34,7 @@ Renewal Desk reads vendor contracts, invoices and usage data, which are commerci
 Read these before relying on any control above.
 
 - **The injection check is pattern based.** It catches the phrasings in its list and is easy to get around by rewording or using another language. It also produces false positives: any `http://` or `https://` in the contract text scores 0.8 and blocks the request. Only the contract is scanned. Invoices and usage files are not.
-- **Citations are checked for presence only.** The validator does not compare a citation with the source text, so a model can cite a document that does not support its claim. Without a model, the fallback brief always carries citations, so `citation_coverage_ratio` reads 1.0 whether or not the content is useful.
+- **A verified quote is not a supported claim.** The validator proves the quoted text exists in the cited document. It does not check that the text says what the value says, so a model can quote a real sentence that has nothing to do with the number next to it. The eval scores whether the quote overlaps the right sentence, on synthetic contracts only. A quote under 12 characters never counts as evidence.
 - **Encryption covers less than it suggests.** Only the uploaded `.txt` and `.csv` files are encrypted. PDFs, the text and tables parsed from them, and the chunks and embeddings in PostgreSQL are stored as plain data. If `ENCRYPTION_KEY` is not set, the app uses a fallback key derived from constants in the source, which gives no protection. If encryption fails the file is stored unencrypted and a warning is logged.
 - **No authentication.** `core/auth.py` is not connected, so every route, including the `/debug` endpoints that return stored traces, is open to anyone who can reach the service.
 - **Uploads are not inspected.** There is no file size limit, content check or malware scan. PDFs are parsed by PyMuPDF inside the API process, so a flaw in the parser would run with the privileges of the app.
@@ -48,7 +48,7 @@ Read these before relying on any control above.
 - Enforce authentication on every route and restrict the `/debug` endpoints.
 - Apply PII detection before the model call.
 - Limit upload size and type, and parse files in a separate low-privilege process.
-- Verify each citation against the cited text.
+- Check that the quoted text entails the value it is cited for.
 - Run the container as a non-root user and read the encryption key from a secrets manager.
 - Move the cache, budget tracker, rate limiter and job queue out of process.
 - Score external links in context so a URL alone does not block a contract.

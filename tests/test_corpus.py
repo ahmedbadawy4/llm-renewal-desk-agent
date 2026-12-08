@@ -82,3 +82,15 @@ def test_scoring_a_case_leaves_no_unverified_citation():
     assert result["citation_invariant_violations"] == 0
     assert result["fields"]["pricing.annual_spend_usd"]["outcome"] == "correct"
     assert result["fields"]["pricing.annual_spend_usd"]["supported"] is True
+
+
+def test_scorecard_file_is_current():
+    from src.app.core.config import Settings
+
+    settings = Settings(llm_provider="mock")
+    results = [corpus_eval.run_case(case, settings) for case in corpus_eval.load_cases(generate.CASES_DIR)]
+    summary = corpus_eval.summarize(results)
+    splits = corpus_eval.summarize_splits(results)
+    scorecard = corpus_eval.render_markdown(summary, splits, "mock", settings.ollama_model)
+    committed = (ROOT / "docs" / "eval-results.md").read_text()
+    assert scorecard == committed, "run: python eval/corpus_eval.py --write-md docs/eval-results.md"

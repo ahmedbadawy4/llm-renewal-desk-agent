@@ -624,7 +624,8 @@ _DATE_TOKEN = re.compile(
     re.IGNORECASE,
 )
 _TERM_WORDS = re.compile(r"effective|term\b|commenc|begin|start|expire|ending|through|until", re.IGNORECASE)
-_HEADING_LINE = re.compile(r"^[ \t]*(?:\d+\.[ \t]*)?[A-Z][A-Z0-9 &/,\-]*[ \t]*$", re.MULTILINE)
+# A heading is a short line of capitals. A long all-capitals line is a clause (liability clauses often are).
+_HEADING_LINE = re.compile(r"^[ \t]*(?:\d+\.[ \t]*)?[A-Z][A-Z0-9 &/,\-]{0,59}[ \t]*$", re.MULTILINE)
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?;])\s+|\n\s*\n")
 _NUMBER_WORDS = {
     "thirty": 30,
@@ -909,9 +910,10 @@ def _summarize_usage(path: Optional[Path], fallback_allocated: Optional[int]) ->
     )
 
 
-def _auto_renew_risk(notice_window_days: Optional[int]) -> bool:
+def _auto_renew_risk(notice_window_days: Optional[int]) -> Optional[bool]:
+    # Unknown when the contract states no notice window: no value is better than a made-up False.
     if notice_window_days is None:
-        return False
+        return None
     return notice_window_days <= 60
 
 

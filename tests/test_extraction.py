@@ -80,3 +80,8 @@ def test_evidence_is_text_of_the_contract():
     text = "1. FEES\nThe annual fee is\n$120,000.\n\n2. TERM\nOther text here."
     _, evidence = _fields(text)
     assert validators.normalize_text(evidence["stated_price"]) in validators.normalize_text(text)
+
+
+def test_a_long_all_capitals_clause_is_not_taken_for_a_heading():
+    text = "THE TOTAL LIABILITY OF THE VENDOR UNDER THIS AGREEMENT SHALL NOT EXCEED 2X THE FEES PAID BY THE CUSTOMER"
+    assert _fields(text)[0]["liability_cap_multiple"] == 2.0

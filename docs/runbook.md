@@ -44,8 +44,8 @@ p95 of `api_request_latency_seconds` above 5 seconds for 5 minutes.
 
 1. Look at the `Validation failures` panel. The `stage` label says which check failed.
 2. Pull traces with `error_type` set and read the validation snapshot to see which sections lost their citations.
-3. When the model is unavailable the fallback brief always carries citations and the ratio reads 1.0, so a healthy ratio during a model outage does not mean the content is good.
-4. Add the failing document to `eval/golden/cases.jsonl` before closing the incident.
+3. When the model is unavailable the fallback brief is built from the sentences the extraction recognised, and a section it recognised nothing for is empty and has no citation. So the ratio also drops when the contract uses wording the patterns do not know; read the brief to tell that apart from a model that cites nothing.
+4. Add the failing document to the eval corpus before closing the incident: write a case in `eval/corpus/generate.py` (new cases go to the `dev` split) and see [evals.md](evals.md).
 
 ### LLMProviderDown (critical)
 

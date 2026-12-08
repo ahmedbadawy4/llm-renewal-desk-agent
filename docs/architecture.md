@@ -49,7 +49,7 @@ Two middlewares wrap every request: a metrics middleware (request count and late
 
 - `runner.py` orchestrates a request: cache lookup, input resolution, injection check, field extraction, optional model synthesis, validation, response build, metrics and trace.
 - `injection_classifier.py` scores the contract text against weighted regular-expression categories and blocks the request above a total score of 0.5.
-- `validators.py` checks that each section has citations (a document id and a span label) and blanks sections that have none. It checks presence; it does not compare a citation against the source text.
+- `validators.py` checks every citation against the documents of the request. A citation has a document id, a span label and a `quote`. The quote must be found in that document (whitespace and case are ignored, so a PDF line break does not matter). A citation that fails is dropped, and a section that claims something and keeps no verified citation is blanked. The check proves the quoted text exists in the document. It does not prove the text supports the value; the eval corpus scores that.
 - `llm/router.py` (`ModelRouter`) calls Ollama with three attempts and backoff, and opens a circuit breaker after five consecutive failures for 60 seconds. The output token cap comes from `MAX_OUTPUT_TOKENS`.
 - `core/cache.py` is an in-memory cache with a one-hour TTL, one entry per vendor. `core/rate_limit.py` is an in-memory sliding window. The daily budget tracker in `runner.py` is also in memory.
 - Without a model (`LLM_PROVIDER=mock`, or when the model call fails) the brief is built from the extracted facts alone.
@@ -73,7 +73,7 @@ PostgreSQL 15 with the pgvector extension. Five Alembic migrations create `docum
 | `infra/docker-compose.yml` | App, one-shot migration, PostgreSQL with pgvector, MinIO, Prometheus, Grafana, OpenTelemetry collector |
 | `charts/renewal-desk/` | Helm chart for the same stack plus an optional in-cluster Ollama and the UI |
 | `infra/terraform/` | VPC, ALB, ECS Fargate, RDS and S3, plus an optional GitHub OIDC role for the deploy workflow (see its README for the variables and the backend) |
-| `.github/workflows/ci.yml` | Lint, type check, tests, eval smoke run, secret scan, image build, Helm lint and render, Terraform format and validate |
+| `.github/workflows/ci.yml` | Lint, type check, tests, eval smoke run, corpus eval against the baseline, secret scan, image build, Helm lint and render, Terraform format and validate |
 | `.github/workflows/deploy.yml` | Manual `workflow_dispatch` pipeline: builds the image, pushes it to ECR, registers a task definition with the new image, updates the ECS service and runs the migrations through ECS Exec. It signs in to AWS through OIDC with the IAM role in the `AWS_ROLE_ARN` variable of the `production` environment (Terraform creates that role when `github_repository` is set), and it needs the cluster and service that Terraform creates and an ECR repository named `renewal-desk` that Terraform does not create |
 | `ui/`, `ui-react/` | A static demo page and the sources of a Next.js UI |
 
@@ -95,7 +95,7 @@ These modules exist with their own code, but nothing in the API calls them yet:
 - Read and write files through S3 or MinIO.
 - Enforce authentication and PII detection on the routes.
 - Move the job queue, cache and budget tracker out of process so replicas can share them.
-- Verify a citation against the cited text instead of checking that it is present.
+- Check that a quoted sentence entails the value it is cited for, not only that it exists in the document.
 - Report cost per request from the model response so the eval cost budget is meaningful.
 
 See [data-flow.md](data-flow.md) for the request steps and [threat-model.md](threat-model.md) for the risks and the mitigations that exist.
