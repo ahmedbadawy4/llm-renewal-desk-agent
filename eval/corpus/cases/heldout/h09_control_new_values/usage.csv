@@ -1,0 +1,4 @@
+month,vendor_id,allocated_seats,active_seats,notes
+2026-02,vendor_h09_control_new_values,1500,900,"Initial deployment, noted"
+2026-03,vendor_h09_control_new_values,1500,1010,"Onboarding, noted"
+2026-04,vendor_h09_control_new_values,1500,1080,"Steady use, noted"

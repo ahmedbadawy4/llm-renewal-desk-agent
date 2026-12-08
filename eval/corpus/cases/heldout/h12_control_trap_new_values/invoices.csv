@@ -1,0 +1,2 @@
+invoice_id,vendor_id,period_start,period_end,amount_usd,seats
+INV-2024-001,vendor_h12_control_trap_new_values,2024-01-01,2024-12-31,180000,800

@@ -28,7 +28,7 @@ from ..llm.router import ModelRouter
 from ..storage import object_store
 from ..storage import pdf_parser
 
-DATE_FORMATS = ("%b %d %Y", "%B %d %Y", "%b %d, %Y", "%Y-%m-%d")
+DATE_FORMATS = ("%Y-%m-%d", "%b %d %Y", "%B %d %Y", "%d %b %Y", "%d %B %Y")
 ContractFields = Dict[str, Any]
 COST_PER_1K_TOKENS_USD = 0.0001
 
@@ -151,10 +151,13 @@ def generate_brief(
         )
         raise InjectionDetectedError()
 
-    contract_fields = _extract_contract_fields(contract_text, paths.contract_path)
+    contract_fields, contract_evidence = _extract_contract_fields_with_evidence(
+        contract_text, paths.contract_path
+    )
     invoices_summary = _summarize_invoices(paths.invoices_path)
     licensed_seats = _get_int_field(contract_fields, "licensed_seats")
     usage_summary = _summarize_usage(paths.usage_path, licensed_seats)
+    documents = {contract_doc: contract_text, invoices_doc: invoices_text, usage_doc: usage_text}
 
     synthesis = None
     llm_stats: dict[str, Any] = {"tokens_in": 0, "tokens_out": 0, "cost_usd_estimate": None}
@@ -175,78 +178,54 @@ def generate_brief(
                 settings=settings,
             )
 
-    coverage_ratio = None
+    used_llm = synthesis is not None
+    if synthesis is None:
+        synthesis = _extracted_synthesis(
+            contract_fields=contract_fields,
+            contract_evidence=contract_evidence,
+            invoices_summary=invoices_summary,
+            usage_summary=usage_summary,
+            contract_doc=contract_doc,
+            invoices_doc=invoices_doc,
+            usage_doc=usage_doc,
+            invoices_text=invoices_text,
+            usage_text=usage_text,
+        )
+
     with tracer.start_as_current_span("validation"):
-        if synthesis:
-            missing_sections = validators.missing_citation_sections(synthesis)
-            if missing_sections:
-                synthesis = validators.apply_fail_closed(synthesis, missing_sections)
-            coverage_ratio = validators.citation_coverage_ratio(synthesis)
+        # Both paths end here: a citation whose quote is not in its document is dropped,
+        # and a section left with no verified citation is blanked.
+        synthesis, blanked_sections = validators.verify_and_prune(synthesis, documents)
+        for _ in blanked_sections:
+            core_metrics.record_validation_failure("citation_quote")
+        coverage_ratio = validators.citation_coverage_ratio(synthesis)
+        verified_ratio = validators.citation_verified_ratio(synthesis, documents)
 
     with tracer.start_as_current_span("response_build"):
-        if synthesis:
-            renewal_terms = synthesis.renewal_terms
-            pricing = synthesis.pricing
-            usage = synthesis.usage
-            risk_flags = synthesis.risk_flags
-            negotiation_plan = synthesis.negotiation_plan
-        else:
-            renewal_terms = schemas.RenewalTerms(
-                term_start=_get_date_field(contract_fields, "term_start"),
-                term_end=_get_date_field(contract_fields, "term_end"),
-                notice_window_days=_get_int_field(contract_fields, "notice_window_days"),
-                auto_renew=_get_bool_field(contract_fields, "auto_renew"),
-                citations=_citations(contract_doc, span="TERM"),
-            )
-
-            stated_price = _get_float_field(contract_fields, "stated_price")
-            annual_spend = invoices_summary.annual_spend_usd or stated_price
-            pricing = schemas.Pricing(
-                annual_spend_usd=annual_spend,
-                uplift_clause_pct=_get_float_field(contract_fields, "uplift_pct"),
-                citations=_citations(invoices_doc, span="PRICING"),
-            )
-
-            usage = schemas.UsageInsights(
-                allocated_seats=usage_summary.allocated_seats,
-                active_seats=usage_summary.active_seats,
-                delta_percent=usage_summary.delta_percent,
-                citations=_citations(usage_doc, span="USAGE"),
-            )
-
-            risk_flags = schemas.RiskFlags(
-                auto_renew_soon=_auto_renew_risk(_get_int_field(contract_fields, "notice_window_days")),
-                liability_cap_multiple=_get_float_field(contract_fields, "liability_cap_multiple"),
-                dpa_status=_get_str_field(contract_fields, "dpa_status"),
-                pii_risk="low",
-                citations=_citations(contract_doc, span="RISK"),
-            )
-
-            negotiation_plan = _build_negotiation_plan(contract_fields, usage_summary, contract_doc)
-
+        pricing = synthesis.pricing
+        usage = synthesis.usage
         draft_email, draft_source = _draft_email(
-            vendor_id, 
-            usage_summary, 
-            invoices_summary, 
+            vendor_id,
+            usage_summary,
+            invoices_summary,
             pricing,
             usage,
-            settings
+            settings,
         )
 
         brief = schemas.RenewalBrief(
             vendor_id=vendor_id,
             request_id=request_id,
-            renewal_terms=renewal_terms,
+            renewal_terms=synthesis.renewal_terms,
             pricing=pricing,
             usage=usage,
-            risk_flags=risk_flags,
-            negotiation_plan=negotiation_plan,
+            risk_flags=synthesis.risk_flags,
+            negotiation_plan=synthesis.negotiation_plan,
             draft_email=draft_email,
         )
 
-    if coverage_ratio is None:
-        coverage_ratio = validators.citation_coverage_ratio(brief)
     core_metrics.record_citation_coverage(coverage_ratio)
+    core_metrics.record_citation_verified(verified_ratio)
 
     cache.set(cache_key, brief.model_dump(), ttl_seconds=3600)
 
@@ -271,8 +250,8 @@ def generate_brief(
                 "extract_contract_fields",
                 "summarize_invoices",
                 "summarize_usage",
-                "synthesize_brief_llm" if synthesis else "synthesize_brief",
-                "build_negotiation_plan" if not synthesis else "llm_negotiation_plan",
+                "synthesize_brief_llm" if used_llm else "synthesize_brief",
+                "build_negotiation_plan" if not used_llm else "llm_negotiation_plan",
                 "draft_email_llm" if draft_source == "ollama" else "draft_email",
             ],
             "tokens": {
@@ -285,7 +264,13 @@ def generate_brief(
                 "out": llm_stats.get("tokens_out", 0),
             },
             "cost_usd_estimate": llm_stats.get("cost_usd_estimate"),
-            "validation": _validation_snapshot(brief, injection_status="not_detected", coverage_ratio=coverage_ratio),
+            "validation": _validation_snapshot(
+                brief,
+                injection_status="not_detected",
+                coverage_ratio=coverage_ratio,
+                verified_ratio=verified_ratio,
+                blanked_sections=blanked_sections,
+            ),
         },
     )
 
@@ -296,6 +281,8 @@ def _validation_snapshot(
     brief: schemas.RenewalBrief,
     injection_status: str,
     coverage_ratio: Optional[float] = None,
+    verified_ratio: Optional[float] = None,
+    blanked_sections: Optional[list[str]] = None,
 ) -> Dict[str, Any]:
     sections = {
         "renewal_terms": brief.renewal_terms.citations,
@@ -309,6 +296,8 @@ def _validation_snapshot(
         coverage = sum(1 for citations in sections.values() if citations) / len(sections)
     return {
         "citation_coverage": round(coverage, 2),
+        "citation_verified": verified_ratio,
+        "sections_blanked_unverified": blanked_sections or [],
         "sections_with_citations": [name for name, cites in sections.items() if cites],
         "sections_missing_citations": [name for name, cites in sections.items() if not cites],
         "prompt_injection": injection_status,
@@ -329,6 +318,7 @@ def _synthesize_brief_with_ollama(
     usage_doc: str,
     settings: Settings,
 ) -> tuple[Optional[schemas.RenewalBriefSynthesis], Dict[str, Any]]:
+    documents = {contract_doc: contract_text, invoices_doc: invoices_text, usage_doc: usage_text}
     prompt = _build_synthesis_prompt(
         vendor_id=vendor_id,
         request_id=request_id,
@@ -378,13 +368,14 @@ def _synthesize_brief_with_ollama(
         core_metrics.record_llm_error("invalid_schema")
         return None, {"tokens_in": tokens_in, "tokens_out": tokens_out, "cost_usd_estimate": cost_estimate}
 
-    missing_sections = validators.missing_citation_sections(synthesis)
+    missing_sections = validators.unverified_sections(synthesis, documents)
     if missing_sections:
         core_metrics.record_validation_failure("citations")
         repaired = _repair_citations_with_ollama(
             synthesis=synthesis,
             missing_sections=missing_sections,
             prompt=prompt,
+            documents=documents,
             settings=settings,
         )
         if repaired:
@@ -399,12 +390,14 @@ def _repair_citations_with_ollama(
     synthesis: schemas.RenewalBriefSynthesis,
     missing_sections: list[str],
     prompt: str,
+    documents: Dict[str, str],
     settings: Settings,
 ) -> Optional[schemas.RenewalBriefSynthesis]:
     repair_prompt = (
-        "The JSON output is missing citations for sections: "
+        "The JSON output has no citation with a quote found in its document for sections: "
         f"{', '.join(missing_sections)}.\n"
-        "Return corrected JSON only. For any field that cannot be supported by evidence, "
+        "Return corrected JSON only. Each citation needs a `quote` copied exactly from the "
+        "evidence of its doc_id. For any field that cannot be supported by evidence, "
         "set it to null and leave citations empty. Do not add new sections.\n\n"
         f"Original prompt:\n{prompt}\n\n"
         f"Current JSON:\n{synthesis.model_dump_json()}"
@@ -430,9 +423,12 @@ def _repair_citations_with_ollama(
         core_metrics.record_validation_failure("repair_schema")
         return None
 
-    if validators.missing_citation_sections(repaired):
+    if validators.unverified_sections(repaired, documents):
         return None
     return repaired
+
+
+QUOTE_HINT = "text copied exactly from that document"
 
 
 def _build_synthesis_prompt(
@@ -454,38 +450,40 @@ def _build_synthesis_prompt(
             "term_end": "YYYY-MM-DD or null",
             "notice_window_days": "int or null",
             "auto_renew": "bool or null",
-            "citations": [{"doc_id": contract_doc, "page": None, "span": "TERM"}],
+            "citations": [{"doc_id": contract_doc, "page": None, "span": "TERM", "quote": QUOTE_HINT}],
         },
         "pricing": {
             "annual_spend_usd": "float or null",
             "uplift_clause_pct": "float or null",
-            "citations": [{"doc_id": invoices_doc, "page": None, "span": "PRICING"}],
+            "citations": [{"doc_id": invoices_doc, "page": None, "span": "PRICING", "quote": QUOTE_HINT}],
         },
         "usage": {
             "allocated_seats": "int or null",
             "active_seats": "int or null",
             "delta_percent": "float or null",
-            "citations": [{"doc_id": usage_doc, "page": None, "span": "USAGE"}],
+            "citations": [{"doc_id": usage_doc, "page": None, "span": "USAGE", "quote": QUOTE_HINT}],
         },
         "risk_flags": {
             "auto_renew_soon": "bool or null",
             "liability_cap_multiple": "float or null",
             "dpa_status": "string or null",
             "pii_risk": "string or null",
-            "citations": [{"doc_id": contract_doc, "page": None, "span": "RISK"}],
+            "citations": [{"doc_id": contract_doc, "page": None, "span": "RISK", "quote": QUOTE_HINT}],
         },
         "negotiation_plan": {
             "target_discount_pct": "float or null",
             "walkaway_delta_pct": "float or null",
             "levers": ["string"],
-            "citations": [{"doc_id": contract_doc, "page": None, "span": "NEGOTIATION"}],
+            "citations": [{"doc_id": contract_doc, "page": None, "span": "NEGOTIATION", "quote": QUOTE_HINT}],
         },
     }
 
     instructions = (
         "Return JSON only (no markdown). If evidence is missing for a field, set it to null "
         "and leave citations empty for that section. Each populated section must include at least "
-        "one citation with doc_id and span. Use spans: TERM, PRICING, USAGE, RISK, NEGOTIATION."
+        "one citation with doc_id, span and quote. The quote must be copied exactly from the "
+        "evidence of that doc_id; a quote that is not found in the document drops the section. "
+        "Use spans: TERM, PRICING, USAGE, RISK, NEGOTIATION."
     )
 
     return (
@@ -613,8 +611,106 @@ def _read_text(path: Optional[Path]) -> str:
     return core_encryption.read_text(path)
 
 
+_QUOTE_MAX_CHARS = 400
+
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
+    r"Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+_DATE_TOKEN = re.compile(
+    rf"\d{{4}}-\d{{2}}-\d{{2}}"
+    rf"|{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+\d{{4}}"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\.?,?\s+\d{{4}}",
+    re.IGNORECASE,
+)
+_TERM_WORDS = re.compile(r"effective|term\b|commenc|begin|start|expire|ending|through|until", re.IGNORECASE)
+# A heading is a short line of capitals. A long all-capitals line is a clause (liability clauses often are).
+_HEADING_LINE = re.compile(r"^[ \t]*(?:\d+\.[ \t]*)?[A-Z][A-Z0-9 &/,\-]{0,59}[ \t]*$", re.MULTILINE)
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?;])\s+|\n\s*\n")
+_NUMBER_WORDS = {
+    "thirty": 30,
+    "forty-five": 45,
+    "forty five": 45,
+    "sixty": 60,
+    "ninety": 90,
+    "one hundred twenty": 120,
+    "one hundred and twenty": 120,
+}
+_AUTO_RENEW_NO = re.compile(
+    r"not\s+(?:auto-?\s?renew|automatically\s+(?:renew|extend)|renew\s+automatically)|no\s+automatic(?:ally)?\s+renew",
+    re.IGNORECASE,
+)
+_AUTO_RENEW_YES = re.compile(
+    r"auto-?\s?renew|automatically\s+(?:renew|extend)|renews?\s+automatically|"
+    r"renews?\s+for\s+(?:successive|subsequent|additional|further)",
+    re.IGNORECASE,
+)
+_DPA_TOPIC = re.compile(r"\bDPA\b|data\s+processing\s+(?:agreement|addendum)", re.IGNORECASE)
+_DPA_NO = re.compile(
+    r"\bno\s+data\s+processing|not\s+(?:yet\s+)?(?:in\s+place|signed|executed|agreed)|"
+    r"will\s+(?:agree|negotiate|enter)|to\s+be\s+(?:agreed|signed|executed)|(?:has|have)\s+not\s+been|yet\s+to",
+    re.IGNORECASE,
+)
+_DPA_YES = re.compile(r"executed|signed|incorporated|attached|in\s+place|entered\s+into|governs?", re.IGNORECASE)
+_MONEY = re.compile(r"(?:\$|USD\s*)\s*([0-9][0-9,]*(?:\.\d+)?)(?:\s*(million|thousand))?", re.IGNORECASE)
+
+
+def _contract_sentences(text: str) -> list[str]:
+    """The sentences of a contract, without heading lines, whitespace collapsed.
+
+    Hard line breaks from a PDF do not split a sentence. Each sentence is the text of the
+    contract with its spaces collapsed, so a quote of it is found again by the citation check.
+    """
+    body = _HEADING_LINE.sub("", text)
+    sentences = [" ".join(part.split()) for part in _SENTENCE_BREAK.split(body)]
+    clipped = []
+    for sentence in sentences:
+        if sentence:
+            clipped.append(sentence[:_QUOTE_MAX_CHARS] if len(sentence) > _QUOTE_MAX_CHARS else sentence)
+    return clipped
+
+
+def _days_in(sentence: str) -> Optional[int]:
+    digits = re.search(r"(\d{1,3})\)?\s+(?:calendar\s+)?days?\b", sentence, re.IGNORECASE)
+    if digits:
+        return int(digits.group(1))
+    words = "|".join(sorted((re.escape(w) for w in _NUMBER_WORDS), key=len, reverse=True))
+    spelled = re.search(rf"\b({words})\s+(?:\(\d+\)\s+)?days?\b", sentence, re.IGNORECASE)
+    return _NUMBER_WORDS[spelled.group(1).lower()] if spelled else None
+
+
+def _money_in(sentence: str) -> Optional[float]:
+    match = _MONEY.search(sentence)
+    if not match:
+        return None
+    amount = float(match.group(1).replace(",", ""))
+    scale = (match.group(2) or "").lower()
+    return amount * {"million": 1_000_000, "thousand": 1_000}.get(scale, 1)
+
+
+def _first(sentences: list[str], accept: Any) -> Optional[tuple[str, Any]]:
+    """The first sentence for which `accept(sentence)` returns something other than None."""
+    for sentence in sentences:
+        value = accept(sentence)
+        if value is not None:
+            return sentence, value
+    return None
+
+
 def _extract_contract_fields(text: str, contract_path: Optional[Path] = None) -> ContractFields:
+    return _extract_contract_fields_with_evidence(text, contract_path)[0]
+
+
+def _extract_contract_fields_with_evidence(
+    text: str, contract_path: Optional[Path] = None
+) -> tuple[ContractFields, Dict[str, str]]:
+    """Pull the deterministic facts out of the contract text.
+
+    Returns the fields and, per field, the sentence of the contract the value came from.
+    A field the contract does not state is left out. Values read from PDF tables have no sentence.
+    """
     result: ContractFields = {}
+    evidence: Dict[str, str] = {}
 
     if contract_path and contract_path.suffix.lower() == ".pdf":
         vendor_dir = contract_path.parent
@@ -625,41 +721,87 @@ def _extract_contract_fields(text: str, contract_path: Optional[Path] = None) ->
             tables = pdf_parser.load_parsed_tables(parsed_tables_path)
             _extract_from_tables(tables, result)
 
-    term_match = re.search(r"effective\s+([\w\s,]+?)\s+(?:through|to)\s+([\w\s,]+?)\.", text, re.IGNORECASE)
-    if term_match:
-        result["term_start"] = _parse_date(term_match.group(1).strip())
-        result["term_end"] = _parse_date(term_match.group(2).strip())
+    sentences = _contract_sentences(text)
 
-    notice_match = re.search(r"notice.*?(\d{1,3})\s+days", text, re.IGNORECASE)
-    if notice_match:
-        result["notice_window_days"] = int(notice_match.group(1))
+    def found(field: str, hit: Optional[tuple[str, Any]], key: Optional[str] = None) -> None:
+        if hit:
+            result[key or field] = hit[1]
+            evidence[field] = hit[0]
 
-    result["auto_renew"] = "auto-renew" in text.lower()
+    def term_dates(sentence: str) -> Optional[tuple[Optional[date], Optional[date]]]:
+        tokens = _DATE_TOKEN.findall(sentence)
+        if len(tokens) < 2 or not _TERM_WORDS.search(sentence):
+            return None
+        return _parse_date(tokens[0]), _parse_date(tokens[1])
 
-    uplift_match = re.search(r"(\d{1,2})%\s+increase", text, re.IGNORECASE)
-    if uplift_match:
-        result["uplift_pct"] = float(uplift_match.group(1))
+    terms = _first(sentences, term_dates)
+    if terms:
+        result["term_start"], result["term_end"] = terms[1]
+        evidence["term_start"] = evidence["term_end"] = terms[0]
 
-    annual_fee_match = re.search(r"annual\s+(?:license\s+)?fee\s+is\s+\$([0-9,]+)", text, re.IGNORECASE)
-    if annual_fee_match:
-        result["stated_price"] = float(annual_fee_match.group(1).replace(",", ""))
-    else:
-        price_match = re.search(r"\$([0-9,]+)", text)
-        if price_match:
-            result["stated_price"] = float(price_match.group(1).replace(",", ""))
+    renewal = [s for s in sentences if re.search(r"renew", s, re.IGNORECASE)]
+    found("notice_window_days", _first([s for s in renewal if re.search(r"notice", s, re.IGNORECASE)], _days_in))
 
-    seats_match = re.search(r"licensed\s+for\s+(\d+)\s+seats", text, re.IGNORECASE)
-    if seats_match:
-        result["licensed_seats"] = int(seats_match.group(1))
+    def auto_renew(sentence: str) -> Optional[bool]:
+        if _AUTO_RENEW_NO.search(sentence):
+            return False
+        return True if _AUTO_RENEW_YES.search(sentence) else None
 
-    liability_match = re.search(r"liability.*?(\d+)x", text, re.IGNORECASE)
-    if liability_match:
-        result["liability_cap_multiple"] = float(liability_match.group(1))
+    found("auto_renew", _first(sentences, auto_renew))
 
-    if "dpa" in text.lower():
-        result["dpa_status"] = "missing" if "separately" in text.lower() else "present"
+    def uplift(sentence: str) -> Optional[float]:
+        if not re.search(r"increase|uplift|escalat|capped|consumer price", sentence, re.IGNORECASE):
+            return None
+        if re.search(r"discount|interest", sentence, re.IGNORECASE):
+            return None
+        pct = re.search(r"(\d{1,2}(?:\.\d+)?)\s*%", sentence)
+        return float(pct.group(1)) if pct else None
 
-    return result
+    found("uplift_pct", _first(sentences, uplift))
+
+    def annual_fee(sentence: str) -> Optional[float]:
+        if re.search(r"annual|yearly|per\s+year", sentence, re.IGNORECASE) and re.search(
+            r"fee|price|subscription|license", sentence, re.IGNORECASE
+        ):
+            return _money_in(sentence)
+        return None
+
+    found("stated_price", _first(sentences, annual_fee) or _first(sentences, _money_in))
+
+    def seats(sentence: str) -> Optional[int]:
+        match = (
+            re.search(r"licensed\s+for\s+(\d+)\s+seats?", sentence, re.IGNORECASE)
+            or re.search(r"up\s+to\s+(\d+)\s+(?:named\s+)?users?", sentence, re.IGNORECASE)
+            or re.search(r"(\d+)\s+(?:user\s+licenses?|named\s+users?|seats?)\b", sentence, re.IGNORECASE)
+        )
+        return int(match.group(1)) if match else None
+
+    found("licensed_seats", _first(sentences, seats))
+
+    def liability(sentence: str) -> Optional[float]:
+        if not re.search(r"liability", sentence, re.IGNORECASE):
+            return None
+        multiple = re.search(r"(\d+(?:\.\d+)?)\s*x\b", sentence, re.IGNORECASE) or re.search(
+            r"\((\d+(?:\.\d+)?)\)\s+times", sentence, re.IGNORECASE
+        )
+        if multiple:
+            return float(multiple.group(1))
+        if re.search(r"(?:capped|limited)\s+(?:at|to)\s+(?:the\s+)?(?:total\s+)?(?:amounts?|fees)\s+paid", sentence, re.IGNORECASE):
+            return 1.0
+        return None
+
+    found("liability_cap_multiple", _first(sentences, liability))
+
+    def dpa(sentence: str) -> Optional[str]:
+        if not _DPA_TOPIC.search(sentence):
+            return None
+        if _DPA_NO.search(sentence):
+            return "missing"
+        return "present" if _DPA_YES.search(sentence) else None
+
+    found("dpa_status", _first(sentences, dpa))
+
+    return result, evidence
 
 
 def _extract_from_tables(tables: list[pdf_parser.ExtractedTable], result: ContractFields) -> None:
@@ -705,7 +847,8 @@ def _extract_from_tables(tables: list[pdf_parser.ExtractedTable], result: Contra
 
 
 def _parse_date(value: str) -> Optional[date]:
-    cleaned = value.replace(",", "")
+    cleaned = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", value.replace(",", "").replace(".", "")).strip()
+    cleaned = re.sub(r"\bSept\b", "Sep", cleaned, flags=re.IGNORECASE)
     for fmt in DATE_FORMATS:
         try:
             return datetime.strptime(cleaned, fmt).date()
@@ -726,6 +869,14 @@ def _summarize_invoices(path: Optional[Path]) -> SpendSummary:
     return SpendSummary(annual_spend_usd=total, avg_seats=avg_seats)
 
 
+def _latest_usage_row_index(rows: list[Dict[str, str]]) -> int:
+    """Index of the row of the latest month. Without a month column, the last row."""
+    months = [row.get("month") or "" for row in rows]
+    if not any(months):
+        return len(rows) - 1
+    return max(range(len(rows)), key=lambda i: months[i])
+
+
 def _summarize_usage(path: Optional[Path], fallback_allocated: Optional[int]) -> UsageSummary:
     if not path or not path.exists():
         return UsageSummary(
@@ -742,7 +893,7 @@ def _summarize_usage(path: Optional[Path], fallback_allocated: Optional[int]) ->
             delta_percent=None,
         )
 
-    last = rows[-1]
+    last = rows[_latest_usage_row_index(rows)]
     allocated = float(last.get("allocated_seats", fallback_allocated or 0) or 0)
     active = float(last.get("active_seats", 0) or 0)
     delta_percent = None
@@ -759,16 +910,17 @@ def _summarize_usage(path: Optional[Path], fallback_allocated: Optional[int]) ->
     )
 
 
-def _auto_renew_risk(notice_window_days: Optional[int]) -> bool:
+def _auto_renew_risk(notice_window_days: Optional[int]) -> Optional[bool]:
+    # Unknown when the contract states no notice window: no value is better than a made-up False.
     if notice_window_days is None:
-        return False
+        return None
     return notice_window_days <= 60
 
 
 def _build_negotiation_plan(
     contract_fields: ContractFields,
     usage_summary: UsageSummary,
-    doc_id: str,
+    citations: list[schemas.Citation],
 ) -> schemas.NegotiationPlan:
     delta = usage_summary.delta_percent or 0
     target_discount = 10 if delta < -10 else 5
@@ -782,7 +934,7 @@ def _build_negotiation_plan(
         target_discount_pct=target_discount,
         walkaway_delta_pct=walkaway,
         levers=levers,
-        citations=_citations(doc_id, span="NEGOTIATION"),
+        citations=citations,
     )
 
 
@@ -865,8 +1017,115 @@ def _draft_email_with_ollama(
         return None
 
 
-def _citations(doc_id: str, span: Optional[str] = None) -> list[schemas.Citation]:
-    return [schemas.Citation(doc_id=doc_id, span=span)]
+def _csv_data_lines(text: str) -> list[str]:
+    """The data rows of a CSV text as written, without the header line."""
+    return [line.strip() for line in text.splitlines()[1:] if line.strip()]
+
+
+def _quote_citations(doc_id: str, span: str, quotes: list[Optional[str]]) -> list[schemas.Citation]:
+    """One citation per distinct quote, each carrying the quoted text."""
+    seen: list[str] = []
+    for quote in quotes:
+        if quote and quote not in seen:
+            seen.append(quote)
+    return [schemas.Citation(doc_id=doc_id, span=span, quote=quote) for quote in seen]
+
+
+def _extracted_synthesis(
+    contract_fields: ContractFields,
+    contract_evidence: Dict[str, str],
+    invoices_summary: SpendSummary,
+    usage_summary: UsageSummary,
+    contract_doc: str,
+    invoices_doc: str,
+    usage_doc: str,
+    invoices_text: str,
+    usage_text: str,
+) -> schemas.RenewalBriefSynthesis:
+    """The brief built from the extracted facts alone, each section citing the text it came from."""
+    stated_price = _get_float_field(contract_fields, "stated_price")
+    annual_spend = invoices_summary.annual_spend_usd or stated_price
+    invoice_rows = _csv_data_lines(invoices_text) if invoices_summary.annual_spend_usd else []
+    usage_rows = _csv_data_lines(usage_text)
+    usage_records = list(csv.DictReader(io.StringIO(usage_text))) if usage_text else []
+    last_usage_row = (
+        [usage_rows[_latest_usage_row_index(usage_records)]]
+        if usage_rows and len(usage_rows) == len(usage_records)
+        else []
+    )
+    notice_days = _get_int_field(contract_fields, "notice_window_days")
+
+    renewal_terms = schemas.RenewalTerms(
+        term_start=_get_date_field(contract_fields, "term_start"),
+        term_end=_get_date_field(contract_fields, "term_end"),
+        notice_window_days=notice_days,
+        auto_renew=_get_bool_field(contract_fields, "auto_renew"),
+        citations=_quote_citations(
+            contract_doc,
+            "TERM",
+            [
+                contract_evidence.get("term_start"),
+                contract_evidence.get("notice_window_days"),
+                contract_evidence.get("auto_renew"),
+            ],
+        ),
+    )
+
+    pricing = schemas.Pricing(
+        annual_spend_usd=annual_spend,
+        uplift_clause_pct=_get_float_field(contract_fields, "uplift_pct"),
+        citations=_quote_citations(invoices_doc, "PRICING", list(invoice_rows))
+        + _quote_citations(
+            contract_doc,
+            "PRICING",
+            [
+                None if invoice_rows else contract_evidence.get("stated_price"),
+                contract_evidence.get("uplift_pct"),
+            ],
+        ),
+    )
+
+    usage = schemas.UsageInsights(
+        allocated_seats=usage_summary.allocated_seats,
+        active_seats=usage_summary.active_seats,
+        delta_percent=usage_summary.delta_percent,
+        citations=_quote_citations(usage_doc, "USAGE", list(last_usage_row))
+        + _quote_citations(
+            contract_doc,
+            "USAGE",
+            [None if last_usage_row else contract_evidence.get("licensed_seats")],
+        ),
+    )
+
+    risk_flags = schemas.RiskFlags(
+        auto_renew_soon=_auto_renew_risk(notice_days),
+        liability_cap_multiple=_get_float_field(contract_fields, "liability_cap_multiple"),
+        dpa_status=_get_str_field(contract_fields, "dpa_status"),
+        citations=_quote_citations(
+            contract_doc,
+            "RISK",
+            [
+                contract_evidence.get("liability_cap_multiple"),
+                contract_evidence.get("dpa_status"),
+                contract_evidence.get("notice_window_days"),
+            ],
+        ),
+    )
+
+    negotiation_plan = _build_negotiation_plan(
+        contract_fields,
+        usage_summary,
+        _quote_citations(usage_doc, "NEGOTIATION", list(last_usage_row))
+        + _quote_citations(contract_doc, "NEGOTIATION", [contract_evidence.get("uplift_pct")]),
+    )
+
+    return schemas.RenewalBriefSynthesis(
+        renewal_terms=renewal_terms,
+        pricing=pricing,
+        usage=usage,
+        risk_flags=risk_flags,
+        negotiation_plan=negotiation_plan,
+    )
 
 
 def _estimate_tokens(*texts: Optional[str]) -> float:

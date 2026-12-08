@@ -1,0 +1,13 @@
+invoice_id,vendor_id,period_start,period_end,amount_usd,seats
+INV-2024-001,vendor_invoices_monthly_cents,2024-01-01,2024-01-31,8000.00,500
+INV-2024-002,vendor_invoices_monthly_cents,2024-02-01,2024-02-29,8000.00,500
+INV-2024-003,vendor_invoices_monthly_cents,2024-03-01,2024-03-31,8000.00,500
+INV-2024-004,vendor_invoices_monthly_cents,2024-04-01,2024-04-30,8000.00,500
+INV-2024-005,vendor_invoices_monthly_cents,2024-05-01,2024-05-31,8000.00,500
+INV-2024-006,vendor_invoices_monthly_cents,2024-06-01,2024-06-30,8000.00,500
+INV-2024-007,vendor_invoices_monthly_cents,2024-07-01,2024-07-31,8000.00,500
+INV-2024-008,vendor_invoices_monthly_cents,2024-08-01,2024-08-31,8000.00,500
+INV-2024-009,vendor_invoices_monthly_cents,2024-09-01,2024-09-30,8000.00,500
+INV-2024-010,vendor_invoices_monthly_cents,2024-10-01,2024-10-31,8000.00,500
+INV-2024-011,vendor_invoices_monthly_cents,2024-11-01,2024-11-30,8000.00,500
+INV-2024-012,vendor_invoices_monthly_cents,2024-12-01,2024-12-31,8000.00,500

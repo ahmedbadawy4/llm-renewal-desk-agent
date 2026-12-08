@@ -1,0 +1,155 @@
+{
+  "case_id": "h10_hard_mix",
+  "split": "heldout",
+  "vendor_id": "vendor_h10_hard_mix",
+  "description": "Wrapped lines, ordinal term, hyphenated notice, percent liability, DPA still to be signed",
+  "tags": [
+    "hard",
+    "heldout"
+  ],
+  "fields": {
+    "renewal_terms.term_start": {
+      "value": "2025-01-01",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement commences on the 1st day of January, 2025 and, unless terminated earlier, continues for twelve (12) months, expiring on 31 December 2025."
+        }
+      ]
+    },
+    "renewal_terms.term_end": {
+      "value": "2025-12-31",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement commences on the 1st day of January, 2025 and, unless terminated earlier, continues for twelve (12) months, expiring on 31 December 2025."
+        }
+      ]
+    },
+    "renewal_terms.notice_window_days": {
+      "value": 60,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Either party may stop the Agreement renewing by giving 60-day written notice before the Renewal Date; otherwise it renews for a further year."
+        }
+      ]
+    },
+    "renewal_terms.auto_renew": {
+      "value": true,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Either party may stop the Agreement renewing by giving 60-day written notice before the Renewal Date; otherwise it renews for a further year."
+        }
+      ]
+    },
+    "pricing.annual_spend_usd": {
+      "value": 72000.0,
+      "evidence": [
+        {
+          "doc": "invoices",
+          "text": "INV-2025-001,vendor_h10_hard_mix,2025-01-01,2025-01-31,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-002,vendor_h10_hard_mix,2025-02-01,2025-02-28,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-003,vendor_h10_hard_mix,2025-03-01,2025-03-31,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-004,vendor_h10_hard_mix,2025-04-01,2025-04-30,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-005,vendor_h10_hard_mix,2025-05-01,2025-05-31,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-006,vendor_h10_hard_mix,2025-06-01,2025-06-30,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-007,vendor_h10_hard_mix,2025-07-01,2025-07-31,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-008,vendor_h10_hard_mix,2025-08-01,2025-08-31,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-009,vendor_h10_hard_mix,2025-09-01,2025-09-30,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-010,vendor_h10_hard_mix,2025-10-01,2025-10-31,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-011,vendor_h10_hard_mix,2025-11-01,2025-11-30,6000,100"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-012,vendor_h10_hard_mix,2025-12-01,2025-12-31,6000,100"
+        }
+      ]
+    },
+    "pricing.uplift_clause_pct": {
+      "value": 4.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "At renewal, prices are adjusted by the higher of 4% and CPI."
+        }
+      ]
+    },
+    "usage.allocated_seats": {
+      "value": 100,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-12,vendor_h10_hard_mix,100,99,\"Onboarding, noted\""
+        }
+      ]
+    },
+    "usage.active_seats": {
+      "value": 99,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-12,vendor_h10_hard_mix,100,99,\"Onboarding, noted\""
+        }
+      ]
+    },
+    "usage.delta_percent": {
+      "value": -1.0,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-12,vendor_h10_hard_mix,100,99,\"Onboarding, noted\""
+        }
+      ]
+    },
+    "risk_flags.liability_cap_multiple": {
+      "value": 1.5,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Vendor's liability shall not exceed 150% of the fees paid in the preceding twelve months."
+        }
+      ]
+    },
+    "risk_flags.dpa_status": {
+      "value": "missing",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The parties will execute a DPA before any personal data is processed."
+        }
+      ]
+    }
+  }
+}

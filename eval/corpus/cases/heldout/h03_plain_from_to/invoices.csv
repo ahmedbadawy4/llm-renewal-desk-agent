@@ -1,0 +1,5 @@
+invoice_id,vendor_id,period_start,period_end,amount_usd,seats
+INV-2025-001,vendor_h03_plain_from_to,2025-04-01,2025-06-30,30000,500
+INV-2025-002,vendor_h03_plain_from_to,2025-07-01,2025-09-30,30000,500
+INV-2025-003,vendor_h03_plain_from_to,2025-10-01,2025-12-31,30000,500
+INV-2025-004,vendor_h03_plain_from_to,2026-01-01,2026-03-31,30000,500

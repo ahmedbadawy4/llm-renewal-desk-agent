@@ -12,6 +12,9 @@ class Citation(BaseModel):
     doc_id: str
     page: Optional[int] = None
     span: Optional[str] = None
+    # Text copied from the cited document. When present it is checked against
+    # that document, see `validators.citation_status`.
+    quote: Optional[str] = None
 
 
 class RenewalTerms(BaseModel):

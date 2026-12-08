@@ -220,3 +220,6 @@ __marimo__/
 *.tfvars
 !*.tfvars.example
 backend.hcl
+
+# Text and tables parsed from the bundled example PDF
+examples/parsed/

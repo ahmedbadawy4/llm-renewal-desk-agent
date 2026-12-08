@@ -1,0 +1,111 @@
+{
+  "case_id": "h01_ordinal_day_of_term",
+  "split": "heldout",
+  "vendor_id": "vendor_h01_ordinal_day_of_term",
+  "description": "Term written as the 1st day of March, with a twelve month length",
+  "tags": [
+    "dates",
+    "heldout"
+  ],
+  "fields": {
+    "renewal_terms.term_start": {
+      "value": "2025-03-01",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement commences on the 1st day of March, 2025 and, unless terminated earlier, continues for twelve (12) months, expiring on 28 February 2026."
+        }
+      ]
+    },
+    "renewal_terms.term_end": {
+      "value": "2026-02-28",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement commences on the 1st day of March, 2025 and, unless terminated earlier, continues for twelve (12) months, expiring on 28 February 2026."
+        }
+      ]
+    },
+    "renewal_terms.notice_window_days": {
+      "value": 60,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Each renewal term is twelve months; either party may elect not to renew by giving notice no later than sixty days before the Renewal Date."
+        }
+      ]
+    },
+    "renewal_terms.auto_renew": {
+      "value": true,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Each renewal term is twelve months; either party may elect not to renew by giving notice no later than sixty days before the Renewal Date."
+        }
+      ]
+    },
+    "pricing.annual_spend_usd": {
+      "value": 48000.0,
+      "evidence": [
+        {
+          "doc": "invoices",
+          "text": "INV-2025-001,vendor_h01_ordinal_day_of_term,2025-03-01,2026-02-28,48000,500"
+        }
+      ]
+    },
+    "pricing.uplift_clause_pct": {
+      "value": 5.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Upon renewal, fees may increase by up to 5% annually."
+        }
+      ]
+    },
+    "usage.allocated_seats": {
+      "value": 500,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-09,vendor_h01_ordinal_day_of_term,500,430,\"Initial deployment, noted\""
+        }
+      ]
+    },
+    "usage.active_seats": {
+      "value": 430,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-09,vendor_h01_ordinal_day_of_term,500,430,\"Initial deployment, noted\""
+        }
+      ]
+    },
+    "usage.delta_percent": {
+      "value": -14.0,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2025-09,vendor_h01_ordinal_day_of_term,500,430,\"Initial deployment, noted\""
+        }
+      ]
+    },
+    "risk_flags.liability_cap_multiple": {
+      "value": 2.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Vendor's total liability under this Agreement shall not exceed 2x the annual license fee paid by Customer."
+        }
+      ]
+    },
+    "risk_flags.dpa_status": {
+      "value": "present",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The parties have executed a Data Processing Agreement (DPA) that is incorporated into this Agreement by reference."
+        }
+      ]
+    }
+  }
+}
