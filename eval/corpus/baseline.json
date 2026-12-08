@@ -1,9 +1,21 @@
 {
   "provider": "mock",
-  "cases": 33,
-  "fields": 363,
-  "field_accuracy": 0.8044,
-  "wrong_rate": 0.0523,
-  "abstain_rate": 0.1433,
-  "citation_supported_rate": 0.8254
+  "splits": {
+    "dev": {
+      "cases": 33,
+      "fields": 363,
+      "field_accuracy": 1.0,
+      "wrong_rate": 0.0,
+      "abstain_rate": 0.0,
+      "citation_supported_rate": 1.0
+    },
+    "heldout": {
+      "cases": 12,
+      "fields": 132,
+      "field_accuracy": 0.7879,
+      "wrong_rate": 0.0,
+      "abstain_rate": 0.2121,
+      "citation_supported_rate": 0.8031
+    }
+  }
 }

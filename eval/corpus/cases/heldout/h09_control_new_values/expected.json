@@ -1,0 +1,123 @@
+{
+  "case_id": "h09_control_new_values",
+  "split": "heldout",
+  "vendor_id": "vendor_h09_control_new_values",
+  "description": "Wording already covered, new numbers and dates",
+  "tags": [
+    "control",
+    "heldout"
+  ],
+  "fields": {
+    "renewal_terms.term_start": {
+      "value": "2025-06-01",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The Subscription Term commences on Jun 1, 2025 and expires on May 31, 2026."
+        }
+      ]
+    },
+    "renewal_terms.term_end": {
+      "value": "2026-05-31",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The Subscription Term commences on Jun 1, 2025 and expires on May 31, 2026."
+        }
+      ]
+    },
+    "renewal_terms.notice_window_days": {
+      "value": 120,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement will auto-renew for successive one-year terms unless either party gives written notice of non-renewal at least 120 days before the end of the then-current term."
+        }
+      ]
+    },
+    "renewal_terms.auto_renew": {
+      "value": true,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "This Agreement will auto-renew for successive one-year terms unless either party gives written notice of non-renewal at least 120 days before the end of the then-current term."
+        }
+      ]
+    },
+    "pricing.annual_spend_usd": {
+      "value": 300000.0,
+      "evidence": [
+        {
+          "doc": "invoices",
+          "text": "INV-2025-001,vendor_h09_control_new_values,2025-06-01,2025-08-31,75000,1500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-002,vendor_h09_control_new_values,2025-09-01,2025-11-30,75000,1500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-003,vendor_h09_control_new_values,2025-12-01,2026-02-28,75000,1500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2025-004,vendor_h09_control_new_values,2026-03-01,2026-05-31,75000,1500"
+        }
+      ]
+    },
+    "pricing.uplift_clause_pct": {
+      "value": 6.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Upon renewal, fees may increase by up to 6% annually."
+        }
+      ]
+    },
+    "usage.allocated_seats": {
+      "value": 1500,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2026-04,vendor_h09_control_new_values,1500,1080,\"Steady use, noted\""
+        }
+      ]
+    },
+    "usage.active_seats": {
+      "value": 1080,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2026-04,vendor_h09_control_new_values,1500,1080,\"Steady use, noted\""
+        }
+      ]
+    },
+    "usage.delta_percent": {
+      "value": -28.0,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2026-04,vendor_h09_control_new_values,1500,1080,\"Steady use, noted\""
+        }
+      ]
+    },
+    "risk_flags.liability_cap_multiple": {
+      "value": 3.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Vendor's total liability under this Agreement shall not exceed 3x the annual license fee paid by Customer."
+        }
+      ]
+    },
+    "risk_flags.dpa_status": {
+      "value": "present",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The parties have executed a Data Processing Agreement (DPA) that is incorporated into this Agreement by reference."
+        }
+      ]
+    }
+  }
+}

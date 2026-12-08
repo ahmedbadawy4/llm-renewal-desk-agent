@@ -8,6 +8,10 @@ brief is compared with `expected.json`. Each expected field ends in one of three
     wrong       the brief states another value, or a value where the contract says nothing
     abstained   the brief leaves the field empty although the contract states a value
 
+Cases are in two splits. `dev` cases were used while the extraction code was written and
+fixed. `heldout` cases were written afterwards with wording the code was not shaped against;
+their score is the one that says how the code does on text it has not been fitted to.
+
 A fourth check covers citations. A field counts as `supported` when a citation of its
 section quotes text that is in the cited document and overlaps the sentence or row that
 states the value (the `evidence` of the expected field).
@@ -46,7 +50,7 @@ CORRECT, WRONG, ABSTAINED = "correct", "wrong", "abstained"
 
 def load_cases(corpus_dir: pathlib.Path) -> List[Dict[str, Any]]:
     cases = []
-    for expected_path in sorted(corpus_dir.glob("*/expected.json")):
+    for expected_path in sorted(corpus_dir.glob("*/*/expected.json")):
         expected = json.loads(expected_path.read_text(encoding="utf-8"))
         expected["dir"] = expected_path.parent
         cases.append(expected)
@@ -93,7 +97,13 @@ def run_case(case: Dict[str, Any], settings: Settings) -> Dict[str, Any]:
     documents = {str(path): runner._read_text(path) for path in paths.values() if path.exists()}
     doc_ids = {name: str(path) for name, path in paths.items()}
 
-    result: Dict[str, Any] = {"case_id": case["case_id"], "tags": case["tags"], "fields": {}, "error": None}
+    result: Dict[str, Any] = {
+        "case_id": case["case_id"],
+        "split": case["split"],
+        "tags": case["tags"],
+        "fields": {},
+        "error": None,
+    }
     brief: Optional[Any] = None
     try:
         brief = runner.generate_brief(case["vendor_id"], refresh=True, settings=settings, inputs=inputs)
@@ -169,12 +179,17 @@ def summarize(results: List[Dict[str, Any]]) -> Dict[str, Any]:
     return summary
 
 
+def summarize_splits(results: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    splits = sorted({r["split"] for r in results})
+    return {name: summarize([r for r in results if r["split"] == name]) for name in splits}
+
+
 def failures(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     rows = []
     for r in results:
         for key, f in r["fields"].items():
             if f["outcome"] != CORRECT:
-                rows.append({"case_id": r["case_id"], "field": key, **f})
+                rows.append({"case_id": r["case_id"], "split": r["split"], "field": key, **f})
     return rows
 
 
@@ -182,26 +197,36 @@ def pct(value: float) -> str:
     return f"{value * 100:.1f}%"
 
 
-def render_markdown(summary: Dict[str, Any], results: List[Dict[str, Any]], provider: str, model: str) -> str:
+def render_markdown(
+    summary: Dict[str, Any], splits: Dict[str, Dict[str, Any]], provider: str, model: str
+) -> str:
     out: List[str] = []
     out.append(f"Provider `{provider}`" + (f", model `{model}`" if provider == "ollama" else " (no model call: the brief is built from the extracted facts)"))
     out.append("")
-    out.append("| Measure | Value |")
-    out.append("| --- | --- |")
-    out.append(f"| Cases | {summary['cases']} |")
-    out.append(f"| Fields scored | {summary['fields']} |")
-    out.append(f"| Field accuracy | {pct(summary['field_accuracy'])} |")
-    out.append(f"| Wrong value | {pct(summary['wrong_rate'])} |")
-    out.append(f"| Left empty although the contract states it | {pct(summary['abstain_rate'])} |")
-    out.append(f"| Fields with a citation quoting the right text | {pct(summary['citation_supported_rate'])} |")
-    out.append(f"| Cases with every field correct | {summary['cases_all_correct']} of {summary['cases']} |")
+    names = list(splits)
+    out.append("| Measure | " + " | ".join(names) + " | All |")
+    out.append("| --- | " + " | ".join("---" for _ in names) + " | --- |")
+    rows = [
+        ("Cases", lambda s: str(s["cases"])),
+        ("Fields scored", lambda s: str(s["fields"])),
+        ("Field accuracy", lambda s: pct(s["field_accuracy"])),
+        ("Wrong value", lambda s: pct(s["wrong_rate"])),
+        ("Left empty although the contract states it", lambda s: pct(s["abstain_rate"])),
+        ("Fields with a citation quoting the right text", lambda s: pct(s["citation_supported_rate"])),
+        ("Cases with every field correct", lambda s: f"{s['cases_all_correct']} of {s['cases']}"),
+    ]
+    for label, render in rows:
+        out.append(f"| {label} | " + " | ".join(render(splits[n]) for n in names) + f" | {render(summary)} |")
     out.append("")
-    out.append("| Field | Correct | Wrong | Empty | Cited |")
-    out.append("| --- | --- | --- | --- | --- |")
-    for key, f in summary["per_field"].items():
-        total = f[CORRECT] + f[WRONG] + f[ABSTAINED]
-        cited = f"{f['supported']} of {f['with_evidence']}" if f["with_evidence"] else "n/a"
-        out.append(f"| `{key}` | {f[CORRECT]} of {total} | {f[WRONG]} | {f[ABSTAINED]} | {cited} |")
+    out.append("| Field | " + " | ".join(f"{n} correct" for n in names) + " |")
+    out.append("| --- | " + " | ".join("---" for _ in names) + " |")
+    for key in summary["per_field"]:
+        cells = []
+        for n in names:
+            f = splits[n]["per_field"][key]
+            total = f[CORRECT] + f[WRONG] + f[ABSTAINED]
+            cells.append(f"{f[CORRECT]} of {total}")
+        out.append(f"| `{key}` | " + " | ".join(cells) + " |")
     out.append("")
     out.append("| Case type | Correct fields |")
     out.append("| --- | --- |")
@@ -211,26 +236,32 @@ def render_markdown(summary: Dict[str, Any], results: List[Dict[str, Any]], prov
 
 
 def render_failures(rows: List[Dict[str, Any]]) -> str:
-    lines = ["| Case | Field | Expected | Got | Result |", "| --- | --- | --- | --- | --- |"]
+    lines = ["| Split | Case | Field | Expected | Got | Result |", "| --- | --- | --- | --- | --- | --- |"]
     for row in rows:
         lines.append(
-            f"| `{row['case_id']}` | `{row['field']}` | {json.dumps(row['expected'])} | {json.dumps(row['actual'])} | {row['outcome']} |"
+            f"| {row['split']} | `{row['case_id']}` | `{row['field']}` | {json.dumps(row['expected'])} | "
+            f"{json.dumps(row['actual'])} | {row['outcome']} |"
         )
     return "\n".join(lines) + "\n"
 
 
-def check_against_baseline(summary: Dict[str, Any], provider: str) -> List[str]:
+def check_against_baseline(summary: Dict[str, Any], splits: Dict[str, Dict[str, Any]], provider: str) -> List[str]:
     if not BASELINE_PATH.exists():
         return [f"no baseline at {BASELINE_PATH}; create it with --write-baseline"]
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     if baseline.get("provider") != provider:
         return [f"the baseline was recorded with provider {baseline.get('provider')!r}, this run used {provider!r}"]
     problems = []
-    for key in ("field_accuracy", "citation_supported_rate"):
-        if summary[key] < baseline[key] - CHECK_SLACK:
-            problems.append(f"{key} fell from {baseline[key]} to {summary[key]}")
-    if summary["wrong_rate"] > baseline["wrong_rate"] + CHECK_SLACK:
-        problems.append(f"wrong_rate rose from {baseline['wrong_rate']} to {summary['wrong_rate']}")
+    for name, recorded in baseline["splits"].items():
+        current = splits.get(name)
+        if current is None:
+            problems.append(f"split {name!r} is in the baseline but has no cases")
+            continue
+        for key in ("field_accuracy", "citation_supported_rate"):
+            if current[key] < recorded[key] - CHECK_SLACK:
+                problems.append(f"{name}: {key} fell from {recorded[key]} to {current[key]}")
+        if current["wrong_rate"] > recorded["wrong_rate"] + CHECK_SLACK:
+            problems.append(f"{name}: wrong_rate rose from {recorded['wrong_rate']} to {current['wrong_rate']}")
     if summary["citation_invariant_violations"]:
         problems.append(f"{summary['citation_invariant_violations']} citations in a brief are not verified")
     if summary["cases_with_error"]:
@@ -263,13 +294,16 @@ def main() -> int:
 
     results = [run_case(case, settings) for case in cases]
     summary = summarize(results)
+    splits = summarize_splits(results)
     summary["provider"] = provider
     summary["model"] = settings.ollama_model if provider == "ollama" else None
 
     REPORT_PATH.parent.mkdir(exist_ok=True)
-    REPORT_PATH.write_text(json.dumps({"summary": summary, "results": results}, indent=2, default=str), encoding="utf-8")
+    REPORT_PATH.write_text(
+        json.dumps({"summary": summary, "splits": splits, "results": results}, indent=2, default=str), encoding="utf-8"
+    )
 
-    scorecard = render_markdown(summary, results, provider, settings.ollama_model)
+    scorecard = render_markdown(summary, splits, provider, settings.ollama_model)
     print(scorecard)
     if args.list_failures:
         print(render_failures(failures(results)))
@@ -282,17 +316,22 @@ def main() -> int:
     if args.write_baseline:
         baseline = {
             "provider": provider,
-            "cases": summary["cases"],
-            "fields": summary["fields"],
-            "field_accuracy": summary["field_accuracy"],
-            "wrong_rate": summary["wrong_rate"],
-            "abstain_rate": summary["abstain_rate"],
-            "citation_supported_rate": summary["citation_supported_rate"],
+            "splits": {
+                name: {
+                    "cases": split["cases"],
+                    "fields": split["fields"],
+                    "field_accuracy": split["field_accuracy"],
+                    "wrong_rate": split["wrong_rate"],
+                    "abstain_rate": split["abstain_rate"],
+                    "citation_supported_rate": split["citation_supported_rate"],
+                }
+                for name, split in splits.items()
+            },
         }
         BASELINE_PATH.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
         print(f"Wrote baseline to {BASELINE_PATH}")
     if args.check:
-        problems = check_against_baseline(summary, provider)
+        problems = check_against_baseline(summary, splits, provider)
         for problem in problems:
             print(f"FAIL: {problem}", file=sys.stderr)
         return 1 if problems else 0

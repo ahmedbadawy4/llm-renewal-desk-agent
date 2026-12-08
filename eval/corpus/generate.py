@@ -5,6 +5,14 @@ Every case is a made-up SaaS contract with matching invoices and usage files and
 `expected.json` that states what the brief should contain and which sentence or row of
 the documents supports each value. Nothing here comes from a real contract.
 
+The cases are in two splits under `cases/`:
+
+    dev       cases used while writing and fixing the extraction code
+    heldout   cases written afterwards, with wording the extraction code was not shaped
+              against. Do not tune the code on them. When you fix a failure found there,
+              move the case to dev and write a new held-out case, so the held-out score
+              keeps meaning "how it does on wording it has not been fitted to".
+
 The output is deterministic (no randomness, no clock), so a test can regenerate it and
 compare it with the committed files. Change a case here, then run:
 
@@ -35,6 +43,11 @@ def fmt_date(value: date, style: str) -> str:
     if style == "short":
         return f"{value.strftime('%b')} {value.day}, {value.year}"
     return value.isoformat()
+
+
+def ordinal(day: int) -> str:
+    suffix = "th" if 10 <= day % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    return f"{day}{suffix}"
 
 
 def normalize(text: str) -> str:
@@ -68,19 +81,31 @@ class Case:
     extras_before_renew: List[str] = field(default_factory=list)
     extras_before_price: List[str] = field(default_factory=list)
     wrap: bool = False
+    split: str = "dev"
 
 
 # ---------------------------------------------------------------- clause wording
 
-def term_sentence(c: Case) -> str:
+def term_sentences(c: Case) -> List[str]:
+    """The sentence or sentences of the contract that state the term."""
     s, e = fmt_date(c.start, c.date_style), fmt_date(c.end, c.date_style)
-    return {
-        "effective_through": f"This Agreement is entered into effective {s} through {e}.",
-        "from_to": f"This Agreement shall be effective from {s} through {e}.",
-        "begins_continues": f"The initial term of this Agreement begins on {s} and continues until {e}.",
-        "commences_expires": f"The Subscription Term commences on {s} and expires on {e}.",
-        "twelve_months": f"The term of this Agreement is twelve (12) months, starting {s} and ending {e}.",
-    }[c.term]
+    if c.term == "ordinal_day_of":
+        return [
+            f"This Agreement commences on the {ordinal(c.start.day)} day of {c.start.strftime('%B')}, {c.start.year} "
+            f"and, unless terminated earlier, continues for twelve (12) months, expiring on {fmt_date(c.end, 'dmy')}."
+        ]
+    if c.term == "labeled":
+        return [f"Effective Date: {s}.", f"Expiration Date: {e}."]
+    return [
+        {
+            "effective_through": f"This Agreement is entered into effective {s} through {e}.",
+            "from_to": f"This Agreement shall be effective from {s} through {e}.",
+            "begins_continues": f"The initial term of this Agreement begins on {s} and continues until {e}.",
+            "commences_expires": f"The Subscription Term commences on {s} and expires on {e}.",
+            "twelve_months": f"The term of this Agreement is twelve (12) months, starting {s} and ending {e}.",
+            "from_to_plain": f"The Agreement runs from {s} to {e}.",
+        }[c.term]
+    ]
 
 
 def renew_sentence(c: Case) -> tuple[str, Optional[bool], Optional[int]]:
@@ -123,6 +148,25 @@ def renew_sentence(c: Case) -> tuple[str, Optional[bool], Optional[int]]:
             True,
             None,
         ),
+        "notifies": (
+            "On expiry the subscription renews for further twelve-month periods unless Customer "
+            f"notifies Vendor at least {n} days beforehand.",
+            True,
+            n,
+        ),
+        "hyphen_days": (
+            f"Either party may stop the Agreement renewing by giving {n}-day written notice before the "
+            "Renewal Date; otherwise it renews for a further year.",
+            True,
+            n,
+        ),
+        "mutual_only": ("Renewal is by mutual written agreement only.", False, None),
+        "elect_not_to_renew": (
+            "Each renewal term is twelve months; either party may elect not to renew by giving notice "
+            f"no later than {word} days before the Renewal Date.",
+            True,
+            n,
+        ),
     }[c.renew]
 
 
@@ -137,6 +181,8 @@ def price_sentence(c: Case) -> str:
         "fee_is": f"The annual license fee is ${amount}.",
         "usd_words": f"Customer shall pay Vendor an annual subscription fee of USD {amount}, invoiced {schedule}.",
         "total_annual": f"The total annual fee for the Subscription is ${amount}, payable {schedule}.",
+        "per_year": f"Subscription Fees: ${amount} per year.",
+        "suffix_usd": f"The annual recurring charge is {amount} USD.",
     }[c.price_style]
 
 
@@ -149,6 +195,9 @@ def uplift_sentence(c: Case) -> Optional[str]:
         "no_more_than": f"Vendor may apply a price increase of no more than {p}% at each renewal.",
         "percent_increase": f"Renewal pricing may reflect a {p}% increase over the prior term's fees.",
         "cpi_cap": f"Renewal fees are capped at the lesser of the consumer price index change and {p}%.",
+        "not_more_than": f"Fees shall not increase by more than {p}% in any renewal term.",
+        "adjusted_cpi_or": f"At renewal, prices are adjusted by the higher of {p}% and CPI.",
+        "raise_max": f"Vendor may raise fees by a maximum of {p}% upon each renewal.",
     }[c.uplift]
 
 
@@ -159,6 +208,7 @@ def seats_sentence(c: Case) -> str:
         "named_users": f"The subscription covers up to {n} named users.",
         "user_licenses": f"Vendor grants Customer {n} user licenses for the Software.",
         "quantity": f"Licensed Quantity: {n} seats.",
+        "authorized_users": f"The subscription is for {n} authorized users.",
     }[c.seats]
 
 
@@ -173,6 +223,9 @@ def liability_sentence(c: Case) -> Optional[str]:
         "times_words": f"Vendor's aggregate liability is limited to {word} ({shown}) times the fees paid in the twelve months before the claim.",
         "decimal_x": f"Vendor's total liability shall not exceed {shown}x the fees paid.",
         "capped_at_fees": "Vendor's liability is capped at the total fees paid under this Agreement.",
+        "twice": "Vendor's aggregate liability is limited to twice the fees paid.",
+        "percent": f"Vendor's liability shall not exceed {int(m * 100)}% of the fees paid in the preceding twelve months.",
+        "multiple_parenthetical": f"Vendor's liability is limited to {shown}x ({word} times) the annual fees.",
     }[c.liability]
 
 
@@ -193,6 +246,15 @@ def dpa_sentence(c: Case) -> tuple[Optional[str], Optional[str]]:
         "not_in_place": (
             "No Data Processing Agreement is in place at the Effective Date; the parties will agree a DPA within sixty (60) days.",
             "missing",
+        ),
+        "will_execute": ("The parties will execute a DPA before any personal data is processed.", "missing"),
+        "protection_addendum": (
+            "Vendor processes personal data only under the Data Protection Addendum, which Customer has signed.",
+            "present",
+        ),
+        "incorporated_url": (
+            "The Data Processing Addendum available on the Vendor's website is incorporated into this Agreement by reference.",
+            "present",
         ),
     }[c.dpa]
 
@@ -252,10 +314,10 @@ def usage_csv(c: Case, vendor: str) -> Optional[str]:
     return "\n".join(lines) + "\n"
 
 
-def build_contract(c: Case, vendor: str) -> tuple[str, Dict[str, str]]:
+def build_contract(c: Case, vendor: str) -> tuple[str, Dict[str, Any]]:
     """The contract text and the sentence for each clause, as written before any wrapping."""
     renew_text, _, _ = renew_sentence(c)
-    sections: List[tuple[str, str]] = [("TERM", term_sentence(c))]
+    sections: List[tuple[str, str]] = [("TERM", " ".join(term_sentences(c)))]
     for key in c.extras_before_renew:
         sections.append(EXTRA_CLAUSES[key])
     sections.append(("RENEWAL", renew_text))
@@ -285,7 +347,7 @@ def build_contract(c: Case, vendor: str) -> tuple[str, Dict[str, str]]:
         for paragraph in text.strip().split("\n\n"):
             wrapped.append("\n".join(textwrap.fill(line, width=64) for line in paragraph.split("\n")))
         text = "\n\n".join(wrapped) + "\n"
-    return text, {"term": term_sentence(c), "renew": renew_text, "price": price_sentence(c), "uplift": uplift or "", "seats": seats_sentence(c), "liability": liability or "", "dpa": dpa_text or ""}
+    return text, {"term": term_sentences(c), "renew": renew_text, "price": price_sentence(c), "uplift": uplift or "", "seats": seats_sentence(c), "liability": liability or "", "dpa": dpa_text or ""}
 
 
 def latest_usage(c: Case) -> Optional[tuple[str, int, int]]:
@@ -294,7 +356,7 @@ def latest_usage(c: Case) -> Optional[tuple[str, int, int]]:
     return max(c.usage, key=lambda row: row[0])
 
 
-def expected_for(c: Case, vendor: str, contract_text: str, sentences: Dict[str, str], invoices_text: Optional[str], usage_text: Optional[str]) -> Dict[str, Any]:
+def expected_for(c: Case, vendor: str, contract_text: str, sentences: Dict[str, Any], invoices_text: Optional[str], usage_text: Optional[str]) -> Dict[str, Any]:
     _, auto_renew, notice = renew_sentence(c)
     _, dpa_status = dpa_sentence(c)
     fields: Dict[str, Dict[str, Any]] = {}
@@ -303,7 +365,9 @@ def expected_for(c: Case, vendor: str, contract_text: str, sentences: Dict[str, 
         fields[key] = {"value": value, "evidence": evidence}
 
     def contract_ev(name: str) -> List[Dict[str, str]]:
-        return [{"doc": "contract", "text": sentences[name]}] if sentences[name] else []
+        value = sentences[name]
+        items = value if isinstance(value, list) else ([value] if value else [])
+        return [{"doc": "contract", "text": text} for text in items]
 
     put("renewal_terms.term_start", c.start.isoformat(), contract_ev("term"))
     put("renewal_terms.term_end", c.end.isoformat(), contract_ev("term"))
@@ -336,7 +400,14 @@ def expected_for(c: Case, vendor: str, contract_text: str, sentences: Dict[str, 
         for evidence in item["evidence"]:
             source = {"contract": contract_text, "invoices": invoices_text or "", "usage": usage_text or ""}[evidence["doc"]]
             assert normalize(evidence["text"]) in normalize(source), (c.case_id, key, evidence)
-    return {"case_id": c.case_id, "vendor_id": vendor, "description": c.description, "tags": c.tags, "fields": fields}
+    return {
+        "case_id": c.case_id,
+        "split": c.split,
+        "vendor_id": vendor,
+        "description": c.description,
+        "tags": c.tags,
+        "fields": fields,
+    }
 
 
 # ---------------------------------------------------------------- the cases
@@ -408,13 +479,66 @@ def cases() -> List[Case]:
     ]
 
 
+def heldout_cases() -> List[Case]:
+    """Cases written after the extraction code was fixed against the dev cases.
+
+    The wording here was not used to shape that code. See the module docstring.
+    """
+    def held(case_id: str, description: str, tags: List[str], **kwargs: Any) -> Case:
+        return Case(case_id, description, tags + ["heldout"], split="heldout", **kwargs)
+
+    return [
+        held("h01_ordinal_day_of_term", "Term written as the 1st day of March, with a twelve month length", ["dates"],
+             term="ordinal_day_of", start=date(2025, 3, 1), end=date(2026, 2, 28), renew="elect_not_to_renew",
+             notice_days=60, price_style="per_year", price=48_000, invoices="annual",
+             usage=[("2025-09", 500, 430)]),
+        held("h02_labeled_dates", "Effective Date and Expiration Date on separate lines", ["dates"],
+             term="labeled", start=date(2024, 9, 15), end=date(2025, 9, 14), date_style="dmy", renew="notifies",
+             notice_days=45, uplift="not_more_than", uplift_pct=10, liability="multiple_parenthetical",
+             liability_multiple=2, dpa="incorporated_url"),
+        held("h03_plain_from_to", "The Agreement runs from one date to another", ["dates"], term="from_to_plain",
+             start=date(2025, 4, 1), end=date(2026, 3, 31), date_style="dmy", renew="hyphen_days", notice_days=30),
+        held("h04_mutual_renewal_only", "Renewal only by mutual agreement, price adjusted by the higher of a percentage and CPI",
+             ["renewal", "pricing"], renew="mutual_only", uplift="adjusted_cpi_or", uplift_pct=3),
+        held("h05_raise_fees_and_twice", "Vendor may raise fees by a maximum percentage, liability limited to twice the fees, DPA still to be signed",
+             ["pricing", "risk"], uplift="raise_max", uplift_pct=8, liability="twice", liability_multiple=2,
+             dpa="will_execute"),
+        held("h06_liability_percent", "Liability limited to 200% of the fees, Data Protection Addendum signed", ["risk"],
+             liability="percent", liability_multiple=2, dpa="protection_addendum", renew="renews_automatically_words",
+             notice_days=90),
+        held("h07_charge_in_usd_suffix", "No invoices file, the fee is written as 250,000 USD, seats as authorized users",
+             ["pricing", "usage"], invoices="none", price_style="suffix_usd", price=250_000, seats="authorized_users",
+             seat_count=75, usage=None),
+        held("h08_wrapped_notifies", "Hard line breaks, the customer notifies Vendor, a hyphenated notice period elsewhere",
+             ["layout", "renewal"], wrap=True, renew="notifies", notice_days=90, date_style="short",
+             term="begins_continues", price_style="per_year", price=300_000, invoices="quarterly", seat_count=1500,
+             usage=[("2024-03", 1500, 1100), ("2024-09", 1500, 1240)]),
+        held("h09_control_new_values", "Wording already covered, new numbers and dates", ["control"],
+             start=date(2025, 6, 1), end=date(2026, 5, 31), date_style="short", term="commences_expires",
+             renew="auto_renew_hyphen", notice_days=120, price=300_000, price_style="usd_words", uplift="up_to_annually",
+             uplift_pct=6, seats="licensed_for_seats", seat_count=1500, liability_multiple=3,
+             usage=[("2026-02", 1500, 900), ("2026-03", 1500, 1010), ("2026-04", 1500, 1080)]),
+        held("h10_hard_mix", "Wrapped lines, ordinal term, hyphenated notice, percent liability, DPA still to be signed",
+             ["hard"], wrap=True, term="ordinal_day_of", start=date(2025, 1, 1), end=date(2025, 12, 31),
+             renew="hyphen_days", notice_days=60, uplift="adjusted_cpi_or", uplift_pct=4, liability="percent",
+             liability_multiple=1.5, dpa="will_execute", price=72_000, price_style="per_year", invoices="monthly",
+             usage=[("2025-11", 100, 97), ("2025-12", 100, 99)], seat_count=100),
+        held("h11_mutual_renewal_wrapped", "Mutual renewal only, wrapped lines, no liability clause, DPA attached separately",
+             ["renewal", "layout"], wrap=True, renew="mutual_only", liability=None, dpa="attached_separately",
+             uplift="no_more_than", uplift_pct=5),
+        held("h12_control_trap_new_values", "A cure period before the renewal clause, new numbers", ["control", "distractor"],
+             extras_before_renew=["breach"], notice_days=45, renew="renews_automatically_words", price=180_000,
+             invoices="annual", seat_count=800, usage=[("2024-06", 800, 760), ("2024-12", 800, 744)]),
+    ]
+
+
 def write_case(c: Case, out_dir: pathlib.Path) -> None:
     vendor = f"vendor_{c.case_id}"
     contract_text, sentences = build_contract(c, vendor)
     invoices_text = invoices_csv(c, vendor)
     usage_text = usage_csv(c, vendor)
     expected = expected_for(c, vendor, contract_text, sentences, invoices_text, usage_text)
-    case_dir = out_dir / c.case_id
+    case_dir = out_dir / c.split / c.case_id
     case_dir.mkdir(parents=True)
     (case_dir / "contract.txt").write_text(contract_text, encoding="utf-8")
     if invoices_text:
@@ -428,7 +552,7 @@ def generate(out_dir: pathlib.Path) -> int:
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
-    all_cases = cases()
+    all_cases = cases() + heldout_cases()
     ids = [c.case_id for c in all_cases]
     assert len(ids) == len(set(ids)), "duplicate case ids"
     for c in all_cases:

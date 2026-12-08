@@ -28,7 +28,7 @@ from ..llm.router import ModelRouter
 from ..storage import object_store
 from ..storage import pdf_parser
 
-DATE_FORMATS = ("%b %d %Y", "%B %d %Y", "%b %d, %Y", "%Y-%m-%d")
+DATE_FORMATS = ("%Y-%m-%d", "%b %d %Y", "%B %d %Y", "%d %b %Y", "%d %B %Y")
 ContractFields = Dict[str, Any]
 COST_PER_1K_TOKENS_USD = 0.0001
 
@@ -612,22 +612,88 @@ def _read_text(path: Optional[Path]) -> str:
 
 
 _QUOTE_MAX_CHARS = 400
-_SENTENCE_BREAK = re.compile(r"(?<=[.!?;])\s|\n\s*\n")
+
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
+    r"Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+)
+_DATE_TOKEN = re.compile(
+    rf"\d{{4}}-\d{{2}}-\d{{2}}"
+    rf"|{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+\d{{4}}"
+    rf"|\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\.?,?\s+\d{{4}}",
+    re.IGNORECASE,
+)
+_TERM_WORDS = re.compile(r"effective|term\b|commenc|begin|start|expire|ending|through|until", re.IGNORECASE)
+_HEADING_LINE = re.compile(r"^[ \t]*(?:\d+\.[ \t]*)?[A-Z][A-Z0-9 &/,\-]*[ \t]*$", re.MULTILINE)
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?;])\s+|\n\s*\n")
+_NUMBER_WORDS = {
+    "thirty": 30,
+    "forty-five": 45,
+    "forty five": 45,
+    "sixty": 60,
+    "ninety": 90,
+    "one hundred twenty": 120,
+    "one hundred and twenty": 120,
+}
+_AUTO_RENEW_NO = re.compile(
+    r"not\s+(?:auto-?\s?renew|automatically\s+(?:renew|extend)|renew\s+automatically)|no\s+automatic(?:ally)?\s+renew",
+    re.IGNORECASE,
+)
+_AUTO_RENEW_YES = re.compile(
+    r"auto-?\s?renew|automatically\s+(?:renew|extend)|renews?\s+automatically|"
+    r"renews?\s+for\s+(?:successive|subsequent|additional|further)",
+    re.IGNORECASE,
+)
+_DPA_TOPIC = re.compile(r"\bDPA\b|data\s+processing\s+(?:agreement|addendum)", re.IGNORECASE)
+_DPA_NO = re.compile(
+    r"\bno\s+data\s+processing|not\s+(?:yet\s+)?(?:in\s+place|signed|executed|agreed)|"
+    r"will\s+(?:agree|negotiate|enter)|to\s+be\s+(?:agreed|signed|executed)|(?:has|have)\s+not\s+been|yet\s+to",
+    re.IGNORECASE,
+)
+_DPA_YES = re.compile(r"executed|signed|incorporated|attached|in\s+place|entered\s+into|governs?", re.IGNORECASE)
+_MONEY = re.compile(r"(?:\$|USD\s*)\s*([0-9][0-9,]*(?:\.\d+)?)(?:\s*(million|thousand))?", re.IGNORECASE)
 
 
-def _sentence_around(text: str, start: int, end: int) -> str:
-    """The sentence of `text` that holds the span `start:end`, as an exact substring."""
-    left = 0
-    for match in _SENTENCE_BREAK.finditer(text, 0, start):
-        left = match.end()
-    right_match = _SENTENCE_BREAK.search(text, end)
-    right = right_match.start() if right_match else len(text)
-    sentence = text[left:right].strip()
-    if len(sentence) > _QUOTE_MAX_CHARS:
-        # Keep the window around the match, still an exact substring of the text.
-        lo = max(left, start - _QUOTE_MAX_CHARS // 2)
-        sentence = text[lo : lo + _QUOTE_MAX_CHARS].strip()
-    return sentence
+def _contract_sentences(text: str) -> list[str]:
+    """The sentences of a contract, without heading lines, whitespace collapsed.
+
+    Hard line breaks from a PDF do not split a sentence. Each sentence is the text of the
+    contract with its spaces collapsed, so a quote of it is found again by the citation check.
+    """
+    body = _HEADING_LINE.sub("", text)
+    sentences = [" ".join(part.split()) for part in _SENTENCE_BREAK.split(body)]
+    clipped = []
+    for sentence in sentences:
+        if sentence:
+            clipped.append(sentence[:_QUOTE_MAX_CHARS] if len(sentence) > _QUOTE_MAX_CHARS else sentence)
+    return clipped
+
+
+def _days_in(sentence: str) -> Optional[int]:
+    digits = re.search(r"(\d{1,3})\)?\s+(?:calendar\s+)?days?\b", sentence, re.IGNORECASE)
+    if digits:
+        return int(digits.group(1))
+    words = "|".join(sorted((re.escape(w) for w in _NUMBER_WORDS), key=len, reverse=True))
+    spelled = re.search(rf"\b({words})\s+(?:\(\d+\)\s+)?days?\b", sentence, re.IGNORECASE)
+    return _NUMBER_WORDS[spelled.group(1).lower()] if spelled else None
+
+
+def _money_in(sentence: str) -> Optional[float]:
+    match = _MONEY.search(sentence)
+    if not match:
+        return None
+    amount = float(match.group(1).replace(",", ""))
+    scale = (match.group(2) or "").lower()
+    return amount * {"million": 1_000_000, "thousand": 1_000}.get(scale, 1)
+
+
+def _first(sentences: list[str], accept: Any) -> Optional[tuple[str, Any]]:
+    """The first sentence for which `accept(sentence)` returns something other than None."""
+    for sentence in sentences:
+        value = accept(sentence)
+        if value is not None:
+            return sentence, value
+    return None
 
 
 def _extract_contract_fields(text: str, contract_path: Optional[Path] = None) -> ContractFields:
@@ -640,7 +706,7 @@ def _extract_contract_fields_with_evidence(
     """Pull the deterministic facts out of the contract text.
 
     Returns the fields and, per field, the sentence of the contract the value came from.
-    Values read from PDF tables have no sentence.
+    A field the contract does not state is left out. Values read from PDF tables have no sentence.
     """
     result: ContractFields = {}
     evidence: Dict[str, str] = {}
@@ -654,51 +720,85 @@ def _extract_contract_fields_with_evidence(
             tables = pdf_parser.load_parsed_tables(parsed_tables_path)
             _extract_from_tables(tables, result)
 
-    term_match = re.search(r"effective\s+([\w\s,]+?)\s+(?:through|to)\s+([\w\s,]+?)\.", text, re.IGNORECASE)
-    if term_match:
-        result["term_start"] = _parse_date(term_match.group(1).strip())
-        result["term_end"] = _parse_date(term_match.group(2).strip())
-        evidence["term_start"] = evidence["term_end"] = _sentence_around(text, *term_match.span())
+    sentences = _contract_sentences(text)
 
-    notice_match = re.search(r"notice.*?(\d{1,3})\s+days", text, re.IGNORECASE)
-    if notice_match:
-        result["notice_window_days"] = int(notice_match.group(1))
-        evidence["notice_window_days"] = _sentence_around(text, *notice_match.span())
+    def found(field: str, hit: Optional[tuple[str, Any]], key: Optional[str] = None) -> None:
+        if hit:
+            result[key or field] = hit[1]
+            evidence[field] = hit[0]
 
-    auto_renew_at = text.lower().find("auto-renew")
-    result["auto_renew"] = auto_renew_at >= 0
-    if auto_renew_at >= 0:
-        evidence["auto_renew"] = _sentence_around(text, auto_renew_at, auto_renew_at + len("auto-renew"))
+    def term_dates(sentence: str) -> Optional[tuple[Optional[date], Optional[date]]]:
+        tokens = _DATE_TOKEN.findall(sentence)
+        if len(tokens) < 2 or not _TERM_WORDS.search(sentence):
+            return None
+        return _parse_date(tokens[0]), _parse_date(tokens[1])
 
-    uplift_match = re.search(r"(\d{1,2})%\s+increase", text, re.IGNORECASE)
-    if uplift_match:
-        result["uplift_pct"] = float(uplift_match.group(1))
-        evidence["uplift_pct"] = _sentence_around(text, *uplift_match.span())
+    terms = _first(sentences, term_dates)
+    if terms:
+        result["term_start"], result["term_end"] = terms[1]
+        evidence["term_start"] = evidence["term_end"] = terms[0]
 
-    annual_fee_match = re.search(r"annual\s+(?:license\s+)?fee\s+is\s+\$([0-9,]+)", text, re.IGNORECASE)
-    if annual_fee_match:
-        result["stated_price"] = float(annual_fee_match.group(1).replace(",", ""))
-        evidence["stated_price"] = _sentence_around(text, *annual_fee_match.span())
-    else:
-        price_match = re.search(r"\$([0-9,]+)", text)
-        if price_match:
-            result["stated_price"] = float(price_match.group(1).replace(",", ""))
-            evidence["stated_price"] = _sentence_around(text, *price_match.span())
+    renewal = [s for s in sentences if re.search(r"renew", s, re.IGNORECASE)]
+    found("notice_window_days", _first([s for s in renewal if re.search(r"notice", s, re.IGNORECASE)], _days_in))
 
-    seats_match = re.search(r"licensed\s+for\s+(\d+)\s+seats", text, re.IGNORECASE)
-    if seats_match:
-        result["licensed_seats"] = int(seats_match.group(1))
-        evidence["licensed_seats"] = _sentence_around(text, *seats_match.span())
+    def auto_renew(sentence: str) -> Optional[bool]:
+        if _AUTO_RENEW_NO.search(sentence):
+            return False
+        return True if _AUTO_RENEW_YES.search(sentence) else None
 
-    liability_match = re.search(r"liability.*?(\d+)x", text, re.IGNORECASE)
-    if liability_match:
-        result["liability_cap_multiple"] = float(liability_match.group(1))
-        evidence["liability_cap_multiple"] = _sentence_around(text, *liability_match.span())
+    found("auto_renew", _first(sentences, auto_renew))
 
-    dpa_at = text.lower().find("dpa")
-    if dpa_at >= 0:
-        result["dpa_status"] = "missing" if "separately" in text.lower() else "present"
-        evidence["dpa_status"] = _sentence_around(text, dpa_at, dpa_at + len("dpa"))
+    def uplift(sentence: str) -> Optional[float]:
+        if not re.search(r"increase|uplift|escalat|capped|consumer price", sentence, re.IGNORECASE):
+            return None
+        if re.search(r"discount|interest", sentence, re.IGNORECASE):
+            return None
+        pct = re.search(r"(\d{1,2}(?:\.\d+)?)\s*%", sentence)
+        return float(pct.group(1)) if pct else None
+
+    found("uplift_pct", _first(sentences, uplift))
+
+    def annual_fee(sentence: str) -> Optional[float]:
+        if re.search(r"annual|yearly|per\s+year", sentence, re.IGNORECASE) and re.search(
+            r"fee|price|subscription|license", sentence, re.IGNORECASE
+        ):
+            return _money_in(sentence)
+        return None
+
+    found("stated_price", _first(sentences, annual_fee) or _first(sentences, _money_in))
+
+    def seats(sentence: str) -> Optional[int]:
+        match = (
+            re.search(r"licensed\s+for\s+(\d+)\s+seats?", sentence, re.IGNORECASE)
+            or re.search(r"up\s+to\s+(\d+)\s+(?:named\s+)?users?", sentence, re.IGNORECASE)
+            or re.search(r"(\d+)\s+(?:user\s+licenses?|named\s+users?|seats?)\b", sentence, re.IGNORECASE)
+        )
+        return int(match.group(1)) if match else None
+
+    found("licensed_seats", _first(sentences, seats))
+
+    def liability(sentence: str) -> Optional[float]:
+        if not re.search(r"liability", sentence, re.IGNORECASE):
+            return None
+        multiple = re.search(r"(\d+(?:\.\d+)?)\s*x\b", sentence, re.IGNORECASE) or re.search(
+            r"\((\d+(?:\.\d+)?)\)\s+times", sentence, re.IGNORECASE
+        )
+        if multiple:
+            return float(multiple.group(1))
+        if re.search(r"(?:capped|limited)\s+(?:at|to)\s+(?:the\s+)?(?:total\s+)?(?:amounts?|fees)\s+paid", sentence, re.IGNORECASE):
+            return 1.0
+        return None
+
+    found("liability_cap_multiple", _first(sentences, liability))
+
+    def dpa(sentence: str) -> Optional[str]:
+        if not _DPA_TOPIC.search(sentence):
+            return None
+        if _DPA_NO.search(sentence):
+            return "missing"
+        return "present" if _DPA_YES.search(sentence) else None
+
+    found("dpa_status", _first(sentences, dpa))
 
     return result, evidence
 
@@ -746,7 +846,8 @@ def _extract_from_tables(tables: list[pdf_parser.ExtractedTable], result: Contra
 
 
 def _parse_date(value: str) -> Optional[date]:
-    cleaned = value.replace(",", "")
+    cleaned = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", value.replace(",", "").replace(".", "")).strip()
+    cleaned = re.sub(r"\bSept\b", "Sep", cleaned, flags=re.IGNORECASE)
     for fmt in DATE_FORMATS:
         try:
             return datetime.strptime(cleaned, fmt).date()
@@ -767,6 +868,14 @@ def _summarize_invoices(path: Optional[Path]) -> SpendSummary:
     return SpendSummary(annual_spend_usd=total, avg_seats=avg_seats)
 
 
+def _latest_usage_row_index(rows: list[Dict[str, str]]) -> int:
+    """Index of the row of the latest month. Without a month column, the last row."""
+    months = [row.get("month") or "" for row in rows]
+    if not any(months):
+        return len(rows) - 1
+    return max(range(len(rows)), key=lambda i: months[i])
+
+
 def _summarize_usage(path: Optional[Path], fallback_allocated: Optional[int]) -> UsageSummary:
     if not path or not path.exists():
         return UsageSummary(
@@ -783,7 +892,7 @@ def _summarize_usage(path: Optional[Path], fallback_allocated: Optional[int]) ->
             delta_percent=None,
         )
 
-    last = rows[-1]
+    last = rows[_latest_usage_row_index(rows)]
     allocated = float(last.get("allocated_seats", fallback_allocated or 0) or 0)
     active = float(last.get("active_seats", 0) or 0)
     delta_percent = None
@@ -936,7 +1045,12 @@ def _extracted_synthesis(
     annual_spend = invoices_summary.annual_spend_usd or stated_price
     invoice_rows = _csv_data_lines(invoices_text) if invoices_summary.annual_spend_usd else []
     usage_rows = _csv_data_lines(usage_text)
-    last_usage_row = usage_rows[-1:] if usage_rows else []
+    usage_records = list(csv.DictReader(io.StringIO(usage_text))) if usage_text else []
+    last_usage_row = (
+        [usage_rows[_latest_usage_row_index(usage_records)]]
+        if usage_rows and len(usage_rows) == len(usage_records)
+        else []
+    )
     notice_days = _get_int_field(contract_fields, "notice_window_days")
 
     renewal_terms = schemas.RenewalTerms(
@@ -985,7 +1099,6 @@ def _extracted_synthesis(
         auto_renew_soon=_auto_renew_risk(notice_days),
         liability_cap_multiple=_get_float_field(contract_fields, "liability_cap_multiple"),
         dpa_status=_get_str_field(contract_fields, "dpa_status"),
-        pii_risk="low",
         citations=_quote_citations(
             contract_doc,
             "RISK",

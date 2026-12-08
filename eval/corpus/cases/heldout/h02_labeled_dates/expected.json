@@ -1,0 +1,131 @@
+{
+  "case_id": "h02_labeled_dates",
+  "split": "heldout",
+  "vendor_id": "vendor_h02_labeled_dates",
+  "description": "Effective Date and Expiration Date on separate lines",
+  "tags": [
+    "dates",
+    "heldout"
+  ],
+  "fields": {
+    "renewal_terms.term_start": {
+      "value": "2024-09-15",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Effective Date: 15 September 2024."
+        },
+        {
+          "doc": "contract",
+          "text": "Expiration Date: 14 September 2025."
+        }
+      ]
+    },
+    "renewal_terms.term_end": {
+      "value": "2025-09-14",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Effective Date: 15 September 2024."
+        },
+        {
+          "doc": "contract",
+          "text": "Expiration Date: 14 September 2025."
+        }
+      ]
+    },
+    "renewal_terms.notice_window_days": {
+      "value": 45,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "On expiry the subscription renews for further twelve-month periods unless Customer notifies Vendor at least 45 days beforehand."
+        }
+      ]
+    },
+    "renewal_terms.auto_renew": {
+      "value": true,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "On expiry the subscription renews for further twelve-month periods unless Customer notifies Vendor at least 45 days beforehand."
+        }
+      ]
+    },
+    "pricing.annual_spend_usd": {
+      "value": 120000.0,
+      "evidence": [
+        {
+          "doc": "invoices",
+          "text": "INV-2024-001,vendor_h02_labeled_dates,2024-09-01,2024-11-30,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-002,vendor_h02_labeled_dates,2024-12-01,2025-02-28,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-003,vendor_h02_labeled_dates,2025-03-01,2025-05-31,30000,500"
+        },
+        {
+          "doc": "invoices",
+          "text": "INV-2024-004,vendor_h02_labeled_dates,2025-06-01,2025-08-31,30000,500"
+        }
+      ]
+    },
+    "pricing.uplift_clause_pct": {
+      "value": 10.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Fees shall not increase by more than 10% in any renewal term."
+        }
+      ]
+    },
+    "usage.allocated_seats": {
+      "value": 500,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_h02_labeled_dates,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "usage.active_seats": {
+      "value": 475,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_h02_labeled_dates,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "usage.delta_percent": {
+      "value": -5.0,
+      "evidence": [
+        {
+          "doc": "usage",
+          "text": "2024-10,vendor_h02_labeled_dates,500,475,\"Some teams churned, noted\""
+        }
+      ]
+    },
+    "risk_flags.liability_cap_multiple": {
+      "value": 2.0,
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "Vendor's liability is limited to 2x (two times) the annual fees."
+        }
+      ]
+    },
+    "risk_flags.dpa_status": {
+      "value": "present",
+      "evidence": [
+        {
+          "doc": "contract",
+          "text": "The Data Processing Addendum available on the Vendor's website is incorporated into this Agreement by reference."
+        }
+      ]
+    }
+  }
+}

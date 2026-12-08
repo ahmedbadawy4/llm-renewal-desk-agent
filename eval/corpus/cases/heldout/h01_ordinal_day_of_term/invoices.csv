@@ -1,0 +1,2 @@
+invoice_id,vendor_id,period_start,period_end,amount_usd,seats
+INV-2025-001,vendor_h01_ordinal_day_of_term,2025-03-01,2026-02-28,48000,500

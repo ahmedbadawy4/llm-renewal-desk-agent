@@ -1,0 +1,38 @@
+SOFTWARE SUBSCRIPTION AGREEMENT
+
+This agreement is between Example Vendor Inc. and Northwind
+Traders Ltd (the Customer).
+
+1. TERM
+This Agreement commences on the 1st day of January, 2025 and,
+unless terminated earlier, continues for twelve (12) months,
+expiring on 31 December 2025.
+
+2. RENEWAL
+Either party may stop the Agreement renewing by giving 60-day
+written notice before the Renewal Date; otherwise it renews for
+a further year.
+
+3. FEES
+Subscription Fees: $72,000 per year.
+
+4. PRICE CHANGES
+At renewal, prices are adjusted by the higher of 4% and CPI.
+
+5. LICENSE
+Customer is licensed for 100 seats of the Software.
+
+6. LIABILITY
+Vendor's liability shall not exceed 150% of the fees paid in the
+preceding twelve months.
+
+7. DATA PROTECTION
+The parties will execute a DPA before any personal data is
+processed.
+
+8. CONFIDENTIALITY
+Each party shall protect the other party's Confidential
+Information with the same care it uses for its own.
+
+9. GOVERNING LAW
+This Agreement is governed by the laws of the State of Delaware.
