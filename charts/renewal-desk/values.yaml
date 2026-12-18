@@ -54,6 +54,39 @@ otel:
   service:
     port: 4318
 
+# MCP server: gives an agent read-only tools over the API (see mcp-server/ and docs/mcp-server.md).
+mcp:
+  enabled: false
+  replicas: 2
+  image:
+    repository: renewal-desk-mcp
+    tag: local
+    pullPolicy: IfNotPresent
+  service:
+    port: 8080
+  # One of these is required. existingSecret names a Secret with the key `token`.
+  # authToken creates the Secret from the value and is meant for local clusters and CI.
+  existingSecret: ""
+  authToken: ""
+  apiTimeoutS: 90
+  extraAllowedHosts: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    annotations: {}
+    tls: []
+  networkPolicy:
+    enabled: false
+    ingressFrom: []
+
 dataDir: /data
 
 ingress:

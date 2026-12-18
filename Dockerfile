@@ -25,10 +25,13 @@ RUN poetry config virtualenvs.create false
 # Dependencies first, from the committed lock file, so this layer is cached
 # until pyproject.toml or poetry.lock change.
 COPY pyproject.toml poetry.lock ./
-RUN poetry install --without dev --no-root --no-interaction
+# The wheel cache is removed in the same layer, or it stays in the image (several GB with torch).
+RUN poetry install --without dev --no-root --no-interaction \
+    && rm -rf /root/.cache/pypoetry /root/.cache/pip
 
 COPY . .
-RUN poetry install --without dev --no-interaction
+RUN poetry install --without dev --no-interaction \
+    && rm -rf /root/.cache/pypoetry /root/.cache/pip
 
 EXPOSE 8000
 

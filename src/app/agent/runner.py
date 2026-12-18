@@ -558,6 +558,12 @@ def _call_llm(
     )
 
 
+def load_contract_text(vendor_id: str, settings: Settings) -> tuple[str, str]:
+    """Return (doc_id, text) of the contract a brief for this vendor is built from. The text is empty when there is none."""
+    paths = _resolve_inputs(vendor_id, settings)
+    return (str(paths.contract_path) if paths.contract_path else "contract", _read_text(paths.contract_path))
+
+
 def _resolve_inputs(vendor_id: str, settings: Settings) -> InputPaths:
     manifest = object_store.load_manifest(vendor_id)
     contract = _path_or_none(manifest.get("contract"))

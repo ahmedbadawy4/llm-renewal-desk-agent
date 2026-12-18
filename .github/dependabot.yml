@@ -30,6 +30,26 @@ updates:
       pip:
         patterns:
           - "*"
+  - package-ecosystem: pip
+    directory: /mcp-server
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      mcp-server-pip:
+        patterns:
+          - "*"
+  - package-ecosystem: docker
+    directory: /mcp-server
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      mcp-server-docker:
+        patterns:
+          - "*"
   - package-ecosystem: npm
     directory: /ui-react
     schedule:

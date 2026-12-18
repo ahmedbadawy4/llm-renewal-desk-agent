@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi import status
 from pydantic import BaseModel
 
@@ -13,6 +13,7 @@ from ..agent.schemas import RenewalBriefResponse
 from ..core import debug as core_debug
 from ..core.config import Settings, get_settings
 from ..llm import ollama as ollama_client
+from ..rag import passage_search
 from ..storage import object_store
 from ..workers.job_queue import get_job_queue
 
@@ -24,6 +25,20 @@ class RenewalBriefRequest(BaseModel):
     llm_provider: str | None = None
     ollama_base_url: str | None = None
     ollama_model: str | None = None
+
+
+class ContractPassage(BaseModel):
+    passage: int
+    heading: str | None
+    text: str
+    score: float
+
+
+class ContractSearchResponse(BaseModel):
+    vendor_id: str
+    doc_id: str
+    query: str
+    results: list[ContractPassage]
 
 
 @router.post("/ingest", tags=["ingestion"], status_code=status.HTTP_202_ACCEPTED)
@@ -153,6 +168,29 @@ async def renewal_brief(
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RenewalBriefResponse(status="ok", request_id=brief.request_id, brief=brief)
+
+
+@router.get("/search", response_model=ContractSearchResponse, tags=["agent"])
+def search_contract(
+    vendor_id: str,
+    query: str = Query(min_length=2, max_length=200),
+    top_k: int = Query(default=5, ge=1, le=20),
+    settings: Settings = Depends(get_settings),
+) -> ContractSearchResponse:
+    """Keyword search (BM25) over the contract text the vendor's brief is built from."""
+    doc_id, text = runner.load_contract_text(vendor_id, settings)
+    if not text:
+        raise HTTPException(status_code=404, detail="No contract text for this vendor")
+    hits = passage_search.search_passages(text, query, top_k)
+    return ContractSearchResponse(
+        vendor_id=vendor_id,
+        doc_id=doc_id,
+        query=query,
+        results=[
+            ContractPassage(passage=h.passage.index, heading=h.passage.heading, text=h.passage.text, score=h.score)
+            for h in hits
+        ],
+    )
 
 
 @router.get("/demo/renewal-brief", response_model=RenewalBriefResponse, tags=["demo"])

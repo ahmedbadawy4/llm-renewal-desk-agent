@@ -4,6 +4,8 @@ from typing import Awaitable, Callable
 
 from fastapi import Request, Response, status
 from fastapi.responses import JSONResponse
+from opentelemetry import context as otel_context
+from opentelemetry import propagate
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import metrics
@@ -52,3 +54,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             )
 
         return await call_next(request)
+
+
+class TraceContextMiddleware(BaseHTTPMiddleware):
+    """Continue the caller's trace: a request with a W3C `traceparent` header becomes part of that trace."""
+
+    async def dispatch(
+        self,
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        token = otel_context.attach(propagate.extract(dict(request.headers)))
+        try:
+            return await call_next(request)
+        finally:
+            otel_context.detach(token)

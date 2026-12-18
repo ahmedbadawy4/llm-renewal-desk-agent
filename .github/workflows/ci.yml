@@ -56,6 +56,96 @@ jobs:
           version: v3.17.0
       - name: Lint and render the chart
         run: make helm-lint
+      - name: Validate the rendered manifests against the Kubernetes 1.31 schemas
+        run: |
+          curl -fsSL -o kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          echo "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  kubeconform.tar.gz" | sha256sum -c -
+          tar -xzf kubeconform.tar.gz kubeconform
+          render() { helm template rd charts/renewal-desk "$@" | ./kubeconform -strict -summary -kubernetes-version 1.31.0; }
+          render
+          render --set ingress.enabled=true
+          render --set mcp.enabled=true --set mcp.authToken=lint-only-token-0123456789 --set mcp.networkPolicy.enabled=true \
+            --set mcp.ingress.enabled=true --set mcp.ingress.host=mcp.example.internal
+          render -f charts/renewal-desk/values-eks.yaml --set mcp.ingress.host=mcp.example.internal
+
+  mcp-server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp-server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: mcp-server/requirements-dev.txt
+      - name: Install dependencies (pinned, with hashes)
+        run: pip install --require-hashes -r requirements-dev.txt
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Type check
+        run: mypy
+      - name: Tests
+        run: pytest
+      - name: Docker build
+        run: docker build -t renewal-desk-mcp:ci .
+
+  kind:
+    # The chart on a real Kubernetes cluster, with the MCP server and the API it fronts, checked through an MCP client.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Free disk space (the API image is several GB and is stored twice, in Docker and in the kind node)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Build the API image
+        run: docker build -t renewal-desk:ci .
+      - name: Build the MCP server image
+        run: docker build -t renewal-desk-mcp:ci mcp-server
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.17.0
+      - name: Create a kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: renewal-desk
+      - name: Load the images into the cluster
+        run: |
+          kind load docker-image renewal-desk:ci renewal-desk-mcp:ci --name renewal-desk
+          docker image rm renewal-desk:ci renewal-desk-mcp:ci
+          df -h /
+      - name: Install the chart
+        run: |
+          MCP_TOKEN="$(openssl rand -hex 24)"
+          echo "::add-mask::${MCP_TOKEN}"
+          echo "MCP_TOKEN=${MCP_TOKEN}" >> "$GITHUB_ENV"
+          helm upgrade --install rd charts/renewal-desk \
+            --namespace rd --create-namespace \
+            --set image.repository=renewal-desk --set image.tag=ci --set image.pullPolicy=Never \
+            --set app.llmProvider=mock --set app.service.type=ClusterIP \
+            --set ui.enabled=false --set grafana.enabled=false --set minio.enabled=false \
+            --set mcp.enabled=true --set mcp.replicas=2 \
+            --set mcp.image.repository=renewal-desk-mcp --set mcp.image.tag=ci --set mcp.image.pullPolicy=Never \
+            --set-string mcp.authToken="${MCP_TOKEN}" \
+            --wait --wait-for-jobs --timeout 10m
+      - name: Check the MCP server through an MCP client
+        run: |
+          pip install --require-hashes -r mcp-server/requirements.txt
+          kubectl -n rd port-forward svc/rd-mcp 8080:8080 >/dev/null 2>&1 &
+          for _ in $(seq 1 30); do curl -fsS http://localhost:8080/healthz >/dev/null 2>&1 && break; sleep 1; done
+          MCP_URL=http://localhost:8080 python mcp-server/e2e/check_deployment.py
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl -n rd get pods -o wide
+          kubectl -n rd describe pods | tail -n 80
+          kubectl -n rd logs deploy/rd-mcp --tail=80 || true
+          kubectl -n rd logs deploy/rd --tail=80 || true
 
   terraform:
     runs-on: ubuntu-latest

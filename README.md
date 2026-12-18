@@ -21,12 +21,13 @@ The repository is a reference build. It shows how to put guardrails, observabili
 | --- | --- |
 | API | FastAPI app with ingestion, brief generation, batch, job status, health, metrics and debug trace endpoints |
 | Agent | Runner, Pydantic schemas, citation validators, injection classifier, prompt template |
+| Agent tools (MCP) | `mcp-server/`: an MCP server with three read-only tools over the API, bearer-token authentication, Prometheus metrics, OpenTelemetry traces and its own image |
 | LLM access | Ollama client and a model router with retry and backoff (3 attempts) and a circuit breaker per provider (opens after 5 failures, retries after 60 s) |
 | Retrieval | PDF parsing, chunking, sentence-transformers embeddings, pgvector store, hybrid search (vector similarity plus PostgreSQL full-text rank) |
 | Storage | Local filesystem object store with a per-vendor manifest, PostgreSQL for vectors, jobs and debug traces, five Alembic migrations |
 | Observability | Prometheus metrics, OpenTelemetry traces through a collector, two Grafana dashboards, Prometheus alert rules |
-| Packaging | Dockerfile, Docker Compose stack, Helm chart for a local Kubernetes cluster |
-| Delivery | GitHub Actions for lint, types, tests, eval smoke, chart and Terraform checks and image build; a manual deploy workflow for ECS |
+| Packaging | Dockerfile, Docker Compose stack, Helm chart for a local Kubernetes cluster, Helm values for Amazon EKS |
+| Delivery | GitHub Actions for lint, types, tests, eval smoke, chart and Terraform checks and image build; a kind cluster job that installs the chart and checks the MCP server with an MCP client; manual deploy workflows for ECS and EKS |
 | Infrastructure as code | Terraform for AWS: VPC, ALB, ECS Fargate, RDS PostgreSQL and S3 |
 | Evaluation | A synthetic corpus of 45 contracts scored for field accuracy and citation support, with a held-out split and a CI gate on the scores, plus a harness for behaviour cases (injection, missing files, budgets) |
 | UI | A static page in `ui/` and Next.js sources in `ui-react/` |
@@ -103,6 +104,7 @@ More detail is in [docs/architecture.md](docs/architecture.md) and [docs/data-fl
 | `POST /renewal-brief?vendor_id=` | Generate a brief |
 | `POST /renewal-brief/batch` | Generate briefs for a JSON array of vendor ids |
 | `GET /demo/renewal-brief` | Generate a brief from the bundled example files |
+| `GET /search?vendor_id=&query=&top_k=` | Keyword search (BM25) over the vendor's contract text. Returns passages with their clause heading, best first |
 | `GET /health` | Liveness |
 | `GET /llm/health` | Reachability of the configured LLM endpoint |
 | `GET /metrics` | Prometheus metrics |
@@ -153,6 +155,16 @@ An abridged response (each section has more citations than shown; `LLM_PROVIDER=
     "draft_email": {"subject": "vendor_123 renewal discussion", "body": "Hi Vendor_123 team, ..."}
   }
 }
+```
+
+## MCP server
+
+`mcp-server/` is an [MCP](https://modelcontextprotocol.io) server over Streamable HTTP for agents and MCP hosts. It exposes `get_renewal_brief`, `search_contract` and `list_ingestion_jobs`, all read-only, behind a bearer token, and calls the API over HTTP. It reports Prometheus metrics and passes the trace context to the API, so one trace covers the tool call and the work behind it. Details, configuration and limits are in [mcp-server/README.md](mcp-server/README.md).
+
+```bash
+helm upgrade --install renewal-desk charts/renewal-desk --namespace renewal-desk --create-namespace \
+  --set mcp.enabled=true --set-string mcp.authToken="$(openssl rand -hex 24)" \
+  --set mcp.image.repository=renewal-desk-mcp --set mcp.image.tag=local
 ```
 
 ## Guardrails
@@ -260,6 +272,8 @@ helm upgrade --install renewal-desk charts/renewal-desk \
 
 **AWS** (`infra/terraform`) defines a VPC, an Application Load Balancer, an ECS Fargate service, RDS PostgreSQL and an S3 bucket. [infra/terraform/README.md](infra/terraform/README.md) has the variables and the backend setup. `.github/workflows/deploy.yml` is a manual workflow that builds the image, pushes it to ECR and updates the ECS service.
 
+**Amazon EKS** (`charts/renewal-desk/values-eks.yaml`, `.github/workflows/deploy-eks.yml`) installs the same chart on an existing EKS cluster with the MCP server published on an internal ALB. It is a reference setup: the cluster, the ECR repositories and the IAM role are yours to create, and [docs/eks.md](docs/eks.md) lists what they need.
+
 ## Pipeline
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pushes to `main` and on pull requests:
@@ -267,7 +281,9 @@ helm upgrade --install renewal-desk charts/renewal-desk \
 | Job | Steps |
 | --- | --- |
 | `build-and-test` | Ruff, mypy, pytest, eval smoke, corpus eval against the baseline, Gitleaks, Docker build |
-| `helm` | `helm lint` and `helm template` of the chart, with and without ingress |
+| `helm` | `helm lint` and `helm template` of the chart (defaults, ingress, MCP, EKS values), and kubeconform against the Kubernetes 1.31 schemas |
+| `mcp-server` | Ruff, mypy and pytest for the MCP server, and its Docker build |
+| `kind` | Builds both images, installs the chart on a kind cluster (API, PostgreSQL, collector, Prometheus, two MCP replicas) and runs `mcp-server/e2e/check_deployment.py` against it |
 | `terraform` | `terraform fmt -check` and `terraform validate` without a backend |
 
 ## Troubleshooting
@@ -286,6 +302,8 @@ helm upgrade --install renewal-desk charts/renewal-desk \
 - **State is per process.** The daily budget tracker, the response cache (one hour) and the rate limiter live in memory, so they reset on restart and are not shared between replicas.
 - **Files stay on local disk.** The object store writes to `DATA_DIR`. MinIO and the S3 bucket are provisioned, but the application does not use them yet.
 - **Injection detection is pattern based.** It catches known phrasing and is one layer, not a complete defence.
+- **`/search` is keyword search.** It ranks passages of the contract text with BM25 and does not use pgvector or embeddings. The hybrid search above is still not on any request path.
+- **The MCP endpoint has one shared token.** No per-user identity, scopes or expiry. The API behind it has no authentication, so on EKS it stays on a `ClusterIP` Service and the MCP server is the only door.
 - **Present but not connected.** The repository has API-key authentication (`core/auth.py`), PII detection (`core/pii_detection.py`), A/B experiment helpers (`core/experiments.py`) and a tool allowlist gateway (`tools/`). None of them is wired into the API routes yet.
 - **Local demo defaults.** The container runs as root, the chart and Compose files carry demo database credentials, and the Terraform root passes the database URL to the task as an environment value.
 - **PDF input is text only.** Scanned PDFs without a text layer produce no contract text.
@@ -297,6 +315,8 @@ helm upgrade --install renewal-desk charts/renewal-desk \
 - [docs/local-development.md](docs/local-development.md): Compose and Helm workflows
 - [docs/evals.md](docs/evals.md): the eval corpus, how it is scored and its limits
 - [docs/runbook.md](docs/runbook.md): operating the stack
+- [mcp-server/README.md](mcp-server/README.md): the MCP server, its tools, configuration and security
+- [docs/eks.md](docs/eks.md): running on Amazon EKS and what CI checks
 - [docs/threat-model.md](docs/threat-model.md): risks and which mitigations exist
 
 ## Roadmap
@@ -312,6 +332,9 @@ helm upgrade --install renewal-desk charts/renewal-desk \
 - [x] Synthetic eval corpus with a held-out split and a CI gate
 - [x] Terraform for VPC, ALB, ECS, RDS and S3
 - [x] Next.js UI sources
+- [x] MCP server with read-only tools, bearer authentication, metrics and traces
+- [x] Helm values and a manual workflow for Amazon EKS
+- [ ] OAuth for the MCP endpoint
 - [ ] Use hybrid search in the brief path
 - [ ] Run the corpus eval with a model and record the scores
 - [ ] Read and write files through S3 or MinIO

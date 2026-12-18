@@ -1,0 +1,125 @@
+name: Deploy to EKS
+
+# Manual. Builds the API and MCP server images, pushes them to ECR and installs the Helm chart on an existing EKS cluster.
+# What has to exist first (cluster, ECR repositories, the OIDC role, the token Secret) is listed in docs/eks.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cluster_name:
+        description: Name of the EKS cluster
+        required: true
+        type: string
+      region:
+        description: AWS region of the cluster and the ECR repositories
+        required: true
+        default: us-east-1
+        type: string
+      namespace:
+        description: Kubernetes namespace for the release
+        required: true
+        default: renewal-desk
+        type: string
+      mcp_host:
+        description: Host name the MCP endpoint is published under (the internal ALB listener)
+        required: true
+        type: string
+
+env:
+  API_ECR_REPOSITORY: renewal-desk
+  MCP_ECR_REPOSITORY: renewal-desk-mcp
+  MCP_TOKEN_SECRET: renewal-desk-mcp-token
+
+permissions:
+  contents: read
+  id-token: write # needed to get AWS credentials through OIDC
+
+jobs:
+  deploy:
+    name: Deploy to EKS
+    runs-on: ubuntu-latest
+    environment: eks
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the variables are configured
+        env:
+          AWS_EKS_ROLE_ARN: ${{ vars.AWS_EKS_ROLE_ARN }}
+          ACM_CERTIFICATE_ARN: ${{ vars.ACM_CERTIFICATE_ARN }}
+        run: |
+          for name in AWS_EKS_ROLE_ARN ACM_CERTIFICATE_ARN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Set the variable ${name} in the eks environment (Settings, Environments, eks). See docs/eks.md."
+              exit 1
+            fi
+          done
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_EKS_ROLE_ARN }}
+          aws-region: ${{ inputs.region }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
+
+      - name: Build and push the images
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "${ECR_REGISTRY}/${API_ECR_REPOSITORY}:${IMAGE_TAG}" .
+          docker push "${ECR_REGISTRY}/${API_ECR_REPOSITORY}:${IMAGE_TAG}"
+          docker build -t "${ECR_REGISTRY}/${MCP_ECR_REPOSITORY}:${IMAGE_TAG}" mcp-server
+          docker push "${ECR_REGISTRY}/${MCP_ECR_REPOSITORY}:${IMAGE_TAG}"
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.17.0
+
+      - name: Connect to the cluster
+        env:
+          CLUSTER_NAME: ${{ inputs.cluster_name }}
+          REGION: ${{ inputs.region }}
+        run: aws eks update-kubeconfig --name "${CLUSTER_NAME}" --region "${REGION}"
+
+      - name: Check the namespace and the MCP token Secret exist
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+        run: |
+          if ! kubectl -n "${NAMESPACE}" get secret "${MCP_TOKEN_SECRET}" >/dev/null 2>&1; then
+            echo "::error::Create the namespace and the Secret first: kubectl create namespace ${NAMESPACE} && kubectl -n ${NAMESPACE} create secret generic ${MCP_TOKEN_SECRET} --from-literal=token=\"\$(openssl rand -hex 24)\""
+            exit 1
+          fi
+
+      - name: Install the chart
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+          NAMESPACE: ${{ inputs.namespace }}
+          MCP_HOST: ${{ inputs.mcp_host }}
+          ACM_CERTIFICATE_ARN: ${{ vars.ACM_CERTIFICATE_ARN }}
+        run: |
+          cat > "${RUNNER_TEMP}/overrides.yaml" <<EOF
+          mcp:
+            ingress:
+              host: "${MCP_HOST}"
+              annotations:
+                alb.ingress.kubernetes.io/certificate-arn: "${ACM_CERTIFICATE_ARN}"
+          EOF
+          helm upgrade --install renewal-desk charts/renewal-desk \
+            --namespace "${NAMESPACE}" \
+            -f charts/renewal-desk/values-eks.yaml \
+            -f "${RUNNER_TEMP}/overrides.yaml" \
+            --set image.repository="${ECR_REGISTRY}/${API_ECR_REPOSITORY}" --set-string image.tag="${IMAGE_TAG}" \
+            --set mcp.image.repository="${ECR_REGISTRY}/${MCP_ECR_REPOSITORY}" --set-string mcp.image.tag="${IMAGE_TAG}" \
+            --wait --wait-for-jobs --timeout 15m
+
+      - name: Show what was created
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+        run: |
+          kubectl -n "${NAMESPACE}" get pods,svc,ingress
