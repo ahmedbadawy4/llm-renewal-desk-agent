@@ -99,15 +99,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Free disk space (the API image is several GB and is stored twice, in Docker and in the kind node)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Build the API image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          load: true
-          tags: renewal-desk:ci
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
+        run: docker build -t renewal-desk:ci .
       - name: Build the MCP server image
         run: docker build -t renewal-desk-mcp:ci mcp-server
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
@@ -118,7 +115,10 @@ jobs:
         with:
           cluster_name: renewal-desk
       - name: Load the images into the cluster
-        run: kind load docker-image renewal-desk:ci renewal-desk-mcp:ci --name renewal-desk
+        run: |
+          kind load docker-image renewal-desk:ci renewal-desk-mcp:ci --name renewal-desk
+          docker image rm renewal-desk:ci renewal-desk-mcp:ci
+          df -h /
       - name: Install the chart
         run: |
           MCP_TOKEN="$(openssl rand -hex 24)"
