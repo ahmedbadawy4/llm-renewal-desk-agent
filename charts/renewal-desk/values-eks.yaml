@@ -1,0 +1,48 @@
+# Overrides for an Amazon EKS cluster that runs the AWS Load Balancer Controller.
+# Used by .github/workflows/deploy-eks.yml:  helm upgrade --install ... -f charts/renewal-desk/values-eks.yaml
+#
+# The deploy workflow sets image.repository, image.tag, mcp.image.* and the ingress host and certificate.
+# State (PostgreSQL, MinIO, the data volume) lives in pods of this release. It is a reference setup;
+# use RDS and S3 for anything that must survive a pod restart.
+
+image:
+  pullPolicy: IfNotPresent
+
+app:
+  replicas: 1
+  service:
+    type: ClusterIP
+  # No model is provisioned by this chart on EKS. "mock" answers with fixed data so the stack runs end to end.
+  # For a real model set app.llmProvider=openai with app.openaiApiKey, or enable ollama (needs a node with enough memory).
+  llmProvider: mock
+
+ui:
+  enabled: false
+
+grafana:
+  enabled: false
+
+ollama:
+  enabled: false
+
+mcp:
+  enabled: true
+  replicas: 2
+  existingSecret: renewal-desk-mcp-token
+  image:
+    pullPolicy: IfNotPresent
+  networkPolicy:
+    # Needs the VPC CNI network policy feature (or another policy engine) on the cluster.
+    enabled: true
+    ingressFrom:
+      # The ALB in ip target mode sends traffic from its subnets. Replace with the CIDR of the VPC.
+      - ipBlock:
+          cidr: 10.0.0.0/8
+  ingress:
+    enabled: true
+    className: alb
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internal
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/healthcheck-path: /healthz
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'

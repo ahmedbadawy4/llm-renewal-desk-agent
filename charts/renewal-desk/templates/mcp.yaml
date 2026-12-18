@@ -1,0 +1,177 @@
+{{- if .Values.mcp.enabled }}
+{{- $name := printf "%s-mcp" (include "renewal-desk.fullname" .) }}
+{{- $secretName := .Values.mcp.existingSecret | default $name }}
+{{- if and (not .Values.mcp.existingSecret) (not .Values.mcp.authToken) }}
+{{- fail "mcp.enabled needs mcp.existingSecret (a Secret with the key `token`) or mcp.authToken" }}
+{{- end }}
+{{- $ns := .Release.Namespace }}
+{{- $hosts := list $name (printf "%s.%s" $name $ns) (printf "%s.%s.svc" $name $ns) (printf "%s.%s.svc.cluster.local" $name $ns) }}
+{{- if and .Values.mcp.ingress.enabled .Values.mcp.ingress.host }}
+{{- $hosts = append $hosts .Values.mcp.ingress.host }}
+{{- end }}
+{{- $hosts = concat $hosts .Values.mcp.extraAllowedHosts }}
+{{- if not .Values.mcp.existingSecret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "renewal-desk.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+type: Opaque
+data:
+  token: {{ .Values.mcp.authToken | b64enc }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "renewal-desk.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  replicas: {{ .Values.mcp.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: mcp
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      # No app.kubernetes.io/name label here: the API Service selects pods by that label.
+      labels:
+        app.kubernetes.io/component: mcp
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- if .Values.mcp.authToken }}
+      annotations:
+        checksum/token: {{ .Values.mcp.authToken | sha256sum }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: "{{ .Values.mcp.image.repository }}:{{ .Values.mcp.image.tag }}"
+          imagePullPolicy: {{ .Values.mcp.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: RENEWAL_API_URL
+              value: "http://{{ include "renewal-desk.fullname" . }}:{{ .Values.app.service.port }}"
+            - name: API_TIMEOUT_S
+              value: {{ .Values.mcp.apiTimeoutS | quote }}
+            - name: MCP_ALLOWED_HOSTS
+              value: {{ join "," $hosts | quote }}
+            - name: MCP_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: token
+            {{- if .Values.otel.enabled }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://{{ include "renewal-desk.fullname" . }}-otel:{{ .Values.otel.service.port }}"
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "renewal-desk.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: mcp
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: {{ .Values.mcp.service.port }}
+      targetPort: http
+{{- if .Values.mcp.networkPolicy.enabled }}
+---
+# Ingress: pods of this release and whatever is listed in mcp.networkPolicy.ingressFrom (the load balancer or ingress controller).
+# Egress: only the API, the OTel collector and cluster DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "renewal-desk.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: mcp
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+        {{- with .Values.mcp.networkPolicy.ingressFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - port: 8080
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ include "renewal-desk.name" . }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - port: 8000
+    {{- if .Values.otel.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: otel
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - port: {{ .Values.otel.service.port }}
+    {{- end }}
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+{{- end }}
+{{- end }}

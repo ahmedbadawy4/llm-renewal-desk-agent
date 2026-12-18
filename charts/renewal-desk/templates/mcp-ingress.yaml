@@ -1,0 +1,33 @@
+{{- if and .Values.mcp.enabled .Values.mcp.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "renewal-desk.fullname" . }}-mcp
+  labels:
+    {{- include "renewal-desk.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+  {{- with .Values.mcp.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.mcp.ingress.className }}
+  ingressClassName: {{ .Values.mcp.ingress.className }}
+  {{- end }}
+  rules:
+    - host: {{ required "mcp.ingress.host is required when mcp.ingress.enabled" .Values.mcp.ingress.host }}
+      http:
+        paths:
+          # Only the MCP endpoint is published. /healthz and /metrics stay inside the cluster.
+          - path: /mcp
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "renewal-desk.fullname" . }}-mcp
+                port:
+                  number: {{ .Values.mcp.service.port }}
+  {{- with .Values.mcp.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

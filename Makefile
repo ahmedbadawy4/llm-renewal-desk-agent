@@ -86,6 +86,8 @@ helm-lint:
 	$(HELM) lint charts/renewal-desk
 	$(HELM) template $(HELM_RELEASE) charts/renewal-desk > /dev/null
 	$(HELM) template $(HELM_RELEASE) charts/renewal-desk --set ingress.enabled=true > /dev/null
+	$(HELM) template $(HELM_RELEASE) charts/renewal-desk --set mcp.enabled=true --set mcp.authToken=lint-only-token-0123456789 > /dev/null
+	$(HELM) template $(HELM_RELEASE) charts/renewal-desk -f charts/renewal-desk/values-eks.yaml --set mcp.ingress.host=mcp.example.internal > /dev/null
 
 helm-install:
 	@TIMESTAMP=$$(date +%s); \

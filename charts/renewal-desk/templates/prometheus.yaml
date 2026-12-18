@@ -15,6 +15,11 @@ data:
       - job_name: "renewal-desk"
         static_configs:
           - targets: ["{{ include "renewal-desk.fullname" . }}:8000"]
+      {{- if .Values.mcp.enabled }}
+      - job_name: "renewal-desk-mcp"
+        static_configs:
+          - targets: ["{{ include "renewal-desk.fullname" . }}-mcp:{{ .Values.mcp.service.port }}"]
+      {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
