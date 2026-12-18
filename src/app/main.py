@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from .api.routes import router
 from .core import config, metrics
 from .core.logging import configure_logging
-from .core.middleware import MetricsMiddleware, RateLimitMiddleware
+from .core.middleware import MetricsMiddleware, RateLimitMiddleware, TraceContextMiddleware
 from .core.tracing import configure_tracing
 from .storage.object_store import InvalidStorageNameError
 
@@ -21,6 +21,7 @@ app = FastAPI(
     version="0.1.0",
     description="Decision-support agent for SaaS renewals (RAG + guardrails)",
 )
+app.add_middleware(TraceContextMiddleware)
 app.add_middleware(MetricsMiddleware)
 app.add_middleware(
     RateLimitMiddleware,
