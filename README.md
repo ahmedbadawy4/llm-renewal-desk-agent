@@ -344,4 +344,4 @@ helm upgrade --install renewal-desk charts/renewal-desk \
 
 ## License
 
-Copyright 2025-2026 Ahmed Badawy. Licensed under the Apache License 2.0, see [LICENSE](LICENSE).
+Copyright 2025-2026 Ahmed Badawy. Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). You may use, change and share it under those terms, and if you run a changed version as a network service you must offer its source to the users of that service. See [LICENSE](LICENSE).
